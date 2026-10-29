@@ -16,6 +16,7 @@ sh scripts/download_data.sh                      # ~950MB into data/raw/
 ```sh
 python -m src.rescore   # re-score the 12 CodeScout setups, check vs paper -> results/
 python -m src.labels    # leak / location-count labels -> splits/, audit sample -> results/
+python -m src.split_scores  # every setup scored on every split -> results/split_scores.csv
 python -m pytest
 ```
 

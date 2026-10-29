@@ -20,6 +20,7 @@ python -m venv .venv && .venv/Scripts/pip install -r requirements.txt
 sh scripts/download_data.sh                 # ~950MB of HF datasets into data/raw/ (gitignored)
 .venv/Scripts/python -m src.rescore         # re-score the 12 setups; exits non-zero unless all 216 paper values match
 .venv/Scripts/python -m src.labels          # writes splits/ and results/leak_audit_sample.md
+.venv/Scripts/python -m src.split_scores    # needs the two above; per-split metrics -> results/split_scores.csv
 .venv/Scripts/python -m pytest -q
 .venv/Scripts/python -m pytest tests/test_labels.py::test_whole_word_only
 ```
@@ -46,6 +47,8 @@ Each of these was checked against the paper, and `src.rescore` breaks if one cha
 - Stored rollout `prediction`s are scored as-is, including CodeScout's module quirk: `function_name="Class.method"` with an empty class yields the module `path:Class.method`, which never matches gold.
 - `load_benchmark()` indexes by `instance_id` with the index name cleared, to avoid pandas merge ambiguity with the `instance_id` column.
 - Leak rule: an unqualified gold function name (`path:Class.method` → `method`) of 4+ characters appears as a whole word, case-sensitive, in `problem_statement`. Known noise: dunders and common-word names such as `where`, `later` and `update`. Keep the rule; the hand audit in `results/leak_audit_sample.md` quantifies the noise.
+
+`docs/plan.md` tracks each phase's status, the results tables, open decisions, and pending proposal edits. Update it when a phase step finishes.
 
 `docs/data_schema.md` holds dataset schemas, CodeScout training and eval config details, and quirks: `*_without_reminder` setups almost never submit, and turn limits are 6 in the prompt but about 8 in training and 15 at eval.
 
