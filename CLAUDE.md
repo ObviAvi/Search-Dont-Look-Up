@@ -21,6 +21,9 @@ sh scripts/download_data.sh                 # ~950MB of HF datasets into data/ra
 .venv/Scripts/python -m src.rescore         # re-score the 12 setups; exits non-zero unless all 216 paper values match
 .venv/Scripts/python -m src.labels          # writes splits/ and results/leak_audit_sample.md
 .venv/Scripts/python -m src.split_scores    # needs the two above; per-split metrics -> results/split_scores.csv
+.venv/Scripts/python -m src.trajectories    # discovery/commit stages + behavior stats -> results/trajectory_*.parquet, gold_stages.parquet
+sh scripts/clone_repos.sh                   # ~2.2GB full clones of the 15 benchmark repos into data/repos/ (gitignored)
+.venv/Scripts/python -m src.checker         # AST submission checker replayed on released predictions -> results/checker_*.parquet
 .venv/Scripts/python -m pytest -q
 .venv/Scripts/python -m pytest tests/test_labels.py::test_whole_word_only
 ```
