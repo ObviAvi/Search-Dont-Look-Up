@@ -9,30 +9,36 @@ CS593 research project: "Search, Don't Look Up" (`CS59300ASE_Project_Proposal.pd
 - **Part A** (no GPU): label benchmark issues as leaky or non-leaky and by number of gold functions, then re-score the 12 released CodeScout eval setups on each split.
 - **Part B** (GPU): continued RL training from CodeScout-4B, changing only the training data. This uses the external CodeScout/SkyRL codebase, which is not vendored here.
 
-Phases 0-2 are done: data download, scoring harness, labels and splits. Phase 3 is next: the diagnosis, with per-split metrics, discovery and commit rates, and the name-only baseline.
+- **Part C** (agentic harness): keep the model fixed and change only the harness around it. The submission checker has been replayed offline (`results/checker.md`); live components still need the inference setup shared with Part B.
+
+Status: Phases 0-2 are done. Phase 3 (diagnosis) is in progress: per-split scores, discovery/commit stages and the checker replay are done. **Next Part C task: the offline selection-rule replay**, specified under "Part C" in `docs/plan.md`. Part B (RL training) status isn't tracked in this file; check `docs/plan.md` and ask.
+
+The midpoint report lives in Overleaf; don't add it to this repo.
 
 ## Commands
 
-Windows dev box. Use the project venv; the system Python lacks pytest.
+Use the project venv; the system Python may lack pytest. Paths below are for Linux/macOS/WSL; on Windows replace `.venv/bin/` with `.venv/Scripts/`.
 
 ```sh
-python -m venv .venv && .venv/Scripts/pip install -r requirements.txt
+uv venv && uv pip install -r requirements.txt   # or: python -m venv .venv && .venv/bin/pip install -r requirements.txt
+. .venv/bin/activate                        # the download script needs the venv's `hf` on PATH
 sh scripts/download_data.sh                 # ~950MB of HF datasets into data/raw/ (gitignored)
-.venv/Scripts/python -m src.rescore         # re-score the 12 setups; exits non-zero unless all 216 paper values match
-.venv/Scripts/python -m src.labels          # writes splits/ and results/leak_audit_sample.md
-.venv/Scripts/python -m src.split_scores    # needs the two above; per-split metrics -> results/split_scores.csv
-.venv/Scripts/python -m src.trajectories    # discovery/commit stages + behavior stats -> results/trajectory_*.parquet, gold_stages.parquet
+.venv/bin/python -m src.rescore         # re-score the 12 setups; exits non-zero unless all 216 paper values match
+.venv/bin/python -m src.labels          # writes splits/ and results/leak_audit_sample.md
+.venv/bin/python -m src.split_scores    # needs the two above; per-split metrics -> results/split_scores.csv
+.venv/bin/python -m src.trajectories    # discovery/commit stages + behavior stats -> results/trajectory_*.parquet, gold_stages.parquet
 sh scripts/clone_repos.sh                   # ~2.2GB full clones of the 15 benchmark repos into data/repos/ (gitignored)
-.venv/Scripts/python -m src.checker         # AST submission checker replayed on released predictions -> results/checker_*.parquet
-.venv/Scripts/python -m pytest -q
-.venv/Scripts/python -m pytest tests/test_labels.py::test_whole_word_only
+.venv/bin/python -m src.checker         # AST submission checker replayed on released predictions -> results/checker_*.parquet
+.venv/bin/python -m src.class_context       # class header shown vs naming errors -> results/class_context.parquet (needs data/repos)
+.venv/bin/python -m pytest -q
+.venv/bin/python -m pytest tests/test_labels.py::test_whole_word_only
 ```
 
 Run modules as `python -m src.<name>` from the repo root. `src` is a package with relative imports.
 
 ## Architecture
 
-`src/data.py` → `src/scoring.py` → `src/rescore.py` / `src/labels.py`
+`src/data.py` → `src/scoring.py` → `src/rescore.py` / `src/labels.py`. Part C adds `src/trajectories.py` (`parse_turns()`), `src/checker.py` (`check_location()`) and `src/class_context.py`, which uses both.
 
 - `data.py`: paths to `data/raw/`, the benchmark and rollout loaders, and `parse_gold()`. Every metric and label is built on `parse_gold()`.
 - `scoring.py`: `prf()` and `score_prediction()`, mirroring CodeScout's `compute_file_f1_score` and `multilevel_localization_f1_reward`.

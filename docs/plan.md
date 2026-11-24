@@ -364,7 +364,7 @@ CodeScout-4B's submitted function locations on Verified (from a one-off analysis
 ### Work order
 
 No GPU:
-- [ ] Replay simple selection rules on the released trajectories (e.g. also submit functions whose `def` appeared in a targeted grep, or same-class siblings of search hits). Plot precision vs recall. Decides whether the candidate ledger is worth building.
+- [ ] Offline selection-rule replay (design below). Decides whether the candidate ledger is worth building.
 - [ ] Reward-breakdown figure (also a Phase 3 todo): missed file / file seen / file read / def seen / wrong name / correct, by leak and count split. Uses `gold_stages.parquet` and the checker outputs.
 
 Live, on the inference setup shared with Parts A and B:
@@ -378,9 +378,35 @@ Live, on the inference setup shared with Parts A and B:
 
 If time is short, cut sibling/caller expansion first; keep hypothesis-first search. Low priority: rewriting `rg --type f` (the midpoint report found it doesn't lower F1, which supersedes its rank in `trajectory_analysis.md`), per-directory budgets, MCTS.
 
+### Offline selection-rule replay: design
+
+Question: without gold or model calls, can a simple rule recover some of the seen-but-unsubmitted functions? For each released trajectory, list every function seen in tool output, add those a rule picks to the submitted answer, and re-score. Run it with the checker applied and without.
+
+Needs `data/raw/`; add `data/repos/` if class names are resolved from the repo. `def_seen_in()` in `src/trajectories.py` only tests for known gold names, so the candidate list needs a new extractor that finds every `def` and its file and class (and must not use gold). Reuse `parse_turns()`, `src/scoring.py`, and the checker's index for canonical names.
+
+Rules, fixed in advance and all reported. Also submit:
+1. functions whose `def` line appeared in a targeted grep
+2. methods in the same class as a submitted one that a search also hit
+3. functions seen in 2+ separate outputs
+4. functions whose name shares words with the issue (likely favors leaky issues)
+5. everything seen (recall limit)
+
+Report:
+- function precision, recall and F1, by leak and count split, with paired bootstrap CIs on the change
+- **candidate list length, and how often each gold function is on it.** This is the main input to the ledger decision.
+
+Reading the result:
+- a rule gains F1 → free component, and the baseline the live ledger must beat
+- no rule gains, but short lists hold most missing gold → build the live ledger
+- lists are huge, or gold is rarely on them → skip the ledger, put the time into search
+
+Avoid tuning on test: develop on CodeScout-4B's training rollouts (`CodeScout_Training_Rollouts/CodeScout_4B`), then run the frozen rules once on Verified and Pro. They include tool output: at steps 180-200, 1,351 of 1,352 rollouts have it, over 169 issues. Caveats: only 34 of those issues have 2+ gold functions, so include earlier steps for multi-location; the issues were trained on; and the SWE-smith repos aren't in `data/repos/`, so class names must come from tool output there.
+
+Limit: this can't show how the model behaves when handed the list.
+
 ### Evaluation rules
 
-- Tune prompts and settings only on the SWE-smith dev set (Phase 5 step 1), never on Verified or Pro.
+- Tune prompts and settings only on the SWE-smith dev set (Phase 5 step 1), never on Verified or Pro. Exception: the selection-rule replay develops on the training rollouts, as above.
 - Add components one at a time, then remove each from the full harness.
 - Components that add model calls are compared against best-of-N with location voting at the same token budget. Report turns, calls and tokens.
 - Report precision and recall; function precision should stay at or above CodeScout-4B under the same protocol (40.7 in the released runs).
