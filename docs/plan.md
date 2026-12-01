@@ -352,9 +352,14 @@ Question: can a classifier over trajectory evidence pick the seen-but-unsubmitte
   - candidate: test file, private, dunder, class unknown
   - episode: candidates, locations submitted, turns
   - not allowed: the leaky label or anything else computed from gold
-- **Model:** logistic regression first (readable weights), then gradient-boosted trees.
+- **Model:** tabular, CPU only (~700K rows, ~20-30 features). Adds scikit-learn to `requirements.txt`.
+  - logistic regression on standardized features first (readable weights; stop here if it ranks gold well)
+  - then `HistGradientBoostingClassifier` (feature interactions, no extra dependency)
+  - class weights for imbalance (positives are a few percent of rows); report PR-AUC, not accuracy
+  - LightGBM `lambdarank` grouped by episode only if the classifier ranks poorly within episodes
+  - not planned: a neural cross-encoder over issue + function text (needs training and GPU time); fallback only if the tree model is weak
 - **Decision:** add candidates with probability above threshold t, at most 1-2 per episode. An addition raises F1 only when its chance of being gold is above roughly half the current F1 (15-25% here).
-- **Protocol:** choose features, model and t on dev with folds grouped by issue and repo. Freeze, then run once on Verified and Pro, with and without the checker. Then run the same frozen model on other setups (CodeScout-14B, base 4B) as a transfer check.
+- **Protocol:** choose features, model and t on dev with folds grouped by issue and repo. Freeze, then run once on Verified and Pro, with and without the checker. Then run the same frozen model on the other released setups in CodeScout's scaffold (CodeScout-1.7B/14B, base Qwen, Claude) as a transfer check, if their message histories parse with `parse_turns()`. Agents from other papers (LocAgent, OrcaLoca, CoSIL) would need a candidate extractor per tool format plus their trajectories; only if those are public. Agentless has no exploration trace, so only the checker applies there.
 - **Report:** function P/R/F1 change by split with paired bootstrap CIs; precision of additions; additions per episode; ranking quality (gold recall in the top 5 vs the full list).
 - **Outcomes:**
   - F1 gain with a CI above 0 → a free post-processing step, reported separately from the checker
@@ -461,3 +466,5 @@ Carried over from the proposal and midpoint edits:
 New for the final report:
 - Say that Part B (training) was dropped for time and RQ4 with it, and that the masked-training hypothesis stays untested. Keep the training-signal analysis as a finding about CodeScout's recipe.
 - The midpoint report's citations rendered as "[?]" (missing `references.bib` in Overleaf). Fix before the final.
+- Generality: claim it across models in CodeScout's scaffold (checker already +0.8 on Claude; selector transfer check). Expect checker gains to shrink with model strength; report that contrast.
+- Related work for Part C: OrcaLoca (relevance-scored queue, context pruning), Agentless (file → function narrowing), SweRank-style retrieve-then-rerank, LocAgent (graph tools). Position the selector as a post-hoc reranker limited to what the agent saw, with no retraining and no new index.
