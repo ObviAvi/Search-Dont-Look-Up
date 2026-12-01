@@ -30,6 +30,8 @@ CodeScout code: https://github.com/OpenHands/codescout @ `f25decf9`.
 - Pro rollouts include 2 instance ids that are not in the HF Pro benchmark. The paper evaluates on 266 Pro instances and divides by 266 (those 2 score 0). `src/rescore.py` reports both; with the 266 denominator, all 216 values in paper Tables 3-4 match to within 0.01.
 - Predictions are stored as CodeScout scored them. When the model puts `Class.method` in `function_name` with an empty `class_name`, the stored module is `path:Class.method`, which never matches gold modules. This is a CodeScout reward quirk, left as-is.
 - `*_without_reminder` setups (Claude, GPT-5) almost never call `localization_finish` (function F1 < 3%). The `*_with_reminder` setups add a message before the last turn telling the model to submit (paper section 4.3). Use those as frontier baselines.
+- Assistant messages have empty `content`; everything is in `tool_calls`. Terminal outputs end with `[Command finished with exit code N]`.
+- All CodeScout-4B Pro rollouts (and 29% of 14B ones) have tool outputs prefixed with `[Previous command outputs are truncated...]` plus a PS1 JSON block. Verified and the other setups don't. This is a scaffold artifact.
 - Eval turn limits (paper section 4.3): the system prompt says 6 turns for 4B models and 4 for the rest. The backend allows 15 turns for open models and 6 for closed ones.
 
 ## Training rollouts (`CodeScout_Training_Rollouts`)

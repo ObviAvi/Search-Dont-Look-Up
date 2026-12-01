@@ -17,6 +17,7 @@ sh scripts/download_data.sh                      # ~950MB into data/raw/
 python -m src.rescore   # re-score the 12 CodeScout setups, check vs paper -> results/
 python -m src.labels    # leak / location-count labels -> splits/, audit sample -> results/
 python -m src.split_scores  # every setup scored on every split -> results/split_scores.csv
+python -m src.trajectory_review  # per-episode behavior stats + hand-annotated review sample -> results/
 python -m pytest
 ```
 
@@ -26,6 +27,7 @@ python -m pytest
 - `src/scoring.py`: P/R/F1 at file, module and function level, matching CodeScout's reward
 - `src/rescore.py`: re-scores the released eval rollouts
 - `src/labels.py`: leak and count labels
+- `src/trajectory_review.py`: parses eval trajectories into per-episode stats; writes `results/trajectory_review.md`
 - `splits/`: released labels (`labels_<bench>.jsonl`) and id lists (`<bench>_<split>.txt`, with split one of `leaky`, `nonleaky`, `f1`, `f2-3`, `f4plus`, `multi`)
 - `docs/data_schema.md`: dataset schemas and quirks
 

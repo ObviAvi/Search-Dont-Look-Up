@@ -9,7 +9,7 @@ CS593 research project: "Search, Don't Look Up" (`CS59300ASE_Project_Proposal.pd
 - **Part A** (no GPU): label benchmark issues as leaky or non-leaky and by number of gold functions, then re-score the 12 released CodeScout eval setups on each split.
 - **Part B** (GPU): continued RL training from CodeScout-4B, changing only the training data. This uses the external CodeScout/SkyRL codebase, which is not vendored here.
 
-Phases 0-2 are done: data download, scoring harness, labels and splits. Phase 3 is next: the diagnosis, with per-split metrics, discovery and commit rates, and the name-only baseline.
+Phases 0-2 are done: data download, scoring harness, labels and splits. Phase 3 (diagnosis) is in progress: per-split scores and the trajectory review are done; discovery/commit rates, bootstrap CIs, the qualifier-loss table and the name-only baseline remain. Phase 4+ (GPU training) has not started. The midpoint report is in `report/`; `archive/repoexplorer/` holds pre-proposal training-rollout scripts (not maintained).
 
 ## Commands
 
@@ -21,6 +21,7 @@ sh scripts/download_data.sh                 # ~950MB of HF datasets into data/ra
 .venv/Scripts/python -m src.rescore         # re-score the 12 setups; exits non-zero unless all 216 paper values match
 .venv/Scripts/python -m src.labels          # writes splits/ and results/leak_audit_sample.md
 .venv/Scripts/python -m src.split_scores    # needs the two above; per-split metrics -> results/split_scores.csv
+.venv/Scripts/python -m src.trajectory_review    # needs rescore + labels; episode stats + results/trajectory_review.md
 .venv/Scripts/python -m pytest -q
 .venv/Scripts/python -m pytest tests/test_labels.py::test_whole_word_only
 ```
@@ -54,6 +55,7 @@ Each of these was checked against the paper, and `src.rescore` breaks if one cha
 
 ## Decisions for Part B
 
-- Enforce a hard 6-turn limit with forced submission on the last turn, in both training and eval, for every run. Re-evaluate CodeScout-4B under the same rules as the baseline. Under a hard cap its Verified function F1 is about 35.4, not the published 36.8.
-- Keep CodeScout's advantage setup (no std normalization) in every arm, so data changes stay the only variable.
+- The turn budget is our choice (the professor confirmed 6 isn't required). Use the same budget with forced submission in training and eval, re-evaluate CodeScout-4B under it, and report F1 next to turns, tool calls and tokens per episode. Under a hard 6-turn cap CodeScout-4B's Verified function F1 is about 35.4, not 36.8.
+- Continue training CodeScout-4B with LoRA for ~100 steps (about 300 total), not a new base from scratch (decided 2026-11-01). Budget: $800 in credits (~270-400 H100-hours).
+- Keep CodeScout's reward and advantage setup (no std normalization) unchanged in every arm unless a change is justified by data and piloted. The professor flagged reward design as risky.
 - The proposal plans 16 issues × 4 rollouts per step; CodeScout-4B used 8 × 8.
