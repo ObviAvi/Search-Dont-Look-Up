@@ -4,28 +4,31 @@ Last updated 2026-12-01. Status: **done**, **in progress**, **todo**.
 
 Related docs: `docs/data_schema.md` (dataset schemas and quirks), `CLAUDE.md` (commands and conventions).
 
+**Scope change (2026-12-01): no training.** Part B (RL training of CodeScout-4B, LoRA or from scratch) is dropped for lack of time. The project is now Part A (diagnosis of the released CodeScout data) plus Part C: improve a fixed CodeScout-4B with tooling around it (name/path fixes, selection of seen-but-unsubmitted functions, context management, prompt and sampling changes). RQ4 (masked training) is dropped. The old training plan is in git: `git show 1dd788d:docs/plan.md`.
+
 ---
 
 ## Professor feedback (2026-10-31)
 
-| feedback | what changes |
+| feedback | what it means now |
 |---|---|
-| 1. We may start from a better base model than Qwen3-4B-Instruct-2507, as long as we compare improvement over our own base | Considered and declined for budget: we continue CodeScout-4B (option A, Open decisions 7). |
-| 2. The 6-turn limit isn't required; make reasonable choices and do a fair cost/turn comparison with CodeScout | The hard 6-turn cap is no longer a fixed decision (Open decisions 8). Whatever budget we pick, report F1 next to turns, tool calls, and generated tokens per episode, and compare with CodeScout at a matched budget. |
-| 3. A null result is still a finding if we explain why | Added a pre-registered null-result diagnosis to Phase 7. Part A plus a diagnosed null is a complete project. |
-| 4. Reward design is hard; be careful, and use CodeScout's training methodology as a guide | Default to CodeScout's reward unchanged. Every proposed reward addition (failed-command penalty, existence check, etc.) is opt-in and needs a pilot check for side effects (Open decisions 9). |
+| 1. We may start from a better base model, comparing improvement over our own base | Moot: no training. |
+| 2. The 6-turn limit isn't required; make reasonable choices and do a fair cost/turn comparison with CodeScout | Applies to the live eval (Open decisions 3). Report F1 next to turns, tool calls, and generated tokens per episode, and compare with CodeScout at a matched budget. |
+| 3. A null result is still a finding if we explain why | Applies to each Part C component (Phase 7). Part A plus diagnosed Part C results is a complete project. |
+| 4. Reward design is hard; be careful | Moot: no training, so no reward changes. |
 
 ---
 
 ## What we're targeting
 
-Leakage is one of three CodeScout-4B weaknesses the project addresses. Each gets a Part A diagnostic and a Part B intervention.
+Three CodeScout-4B weaknesses from Part A, plus naming errors found in the trajectory review. Part C targets them with the model fixed.
 
-| weakness | evidence so far | Part A diagnostic | Part B intervention |
+| weakness | evidence so far | Part A diagnostic | Part C intervention (no training) |
 |---|---|---|---|
-| **1. Leakage**: test and training issues often name the gold function, so scores overstate search ability | 38% of Verified and 46% of SWE-smith issues are leaky. CodeScout-4B scores 56.4 leaky vs 24.6 non-leaky on Verified. | per-split scores (done) | masked-issue arm |
-| **2. Multi-location retrieval**: misses when the fix touches several functions | CodeScout-4B on Verified: function F1 45.8 / 31.1 / 13.4 and recall 0.46 → 0.09 across 1 / 2-3 / 4+ functions. Even Claude gets 34.7 on 4+. The paper's own Figure 2 example finds 1 of 2 gold functions. | per-bucket scores (done); discovery vs commit stages (done, `results/trajectory_analysis.md`) | multi-location arm; prompt-only check |
-| **3. Undertrained**: CodeScout-4B trained on only 1,640 randomly sampled issues out of 39K, and much of that gave no signal | Only 4.2% of the available issues were used, and only 1,091 (2.8%) produced any learning signal. 35% of groups were zero-signal, mostly because every attempt was already perfect, and 78% of those were leaky issues. Reward was still rising at step 200, and 12% of rollouts never submit and are loss-masked. | training-rollout analysis (done) | continued training on fresh issues; difficulty filtering; masking (turns too-easy leaky issues into useful ones); forced submission |
+| **1. Leakage**: test and training issues often name the gold function, so scores overstate search ability | 38% of Verified and 46% of SWE-smith issues are leaky. CodeScout-4B scores 56.4 leaky vs 24.6 non-leaky on Verified. | per-split scores (done) | hypothesis-first search plus repo map (the only component aimed at search on non-leaky issues) |
+| **2. Multi-location retrieval**: misses when the fix touches several functions | CodeScout-4B on Verified: function F1 45.8 / 31.1 / 13.4 and recall 0.46 → 0.09 across 1 / 2-3 / 4+ functions. Even Claude gets 34.7 on 4+. The paper's own Figure 2 example finds 1 of 2 gold functions. | per-bucket scores (done); discovery vs commit stages (done, `results/trajectory_analysis.md`) | prompt-only check; best-of-N location voting; learned selector and ledger; sibling/caller expansion |
+| **3. Naming**: right function, wrong or missing qualifier or path | ~9 F1 points lost on Verified; 28% of CodeScout-4B's submitted function locations don't exist as written | trajectory review (done) | submission checker (offline done: 36.8 → 44.0), live checker with retry |
+| **4. Undertrained**: CodeScout-4B trained on only 1,640 randomly sampled issues out of 39K, and much of that gave no signal | Only 4.2% of the available issues were used, and only 1,091 (2.8%) produced any learning signal. 35% of groups were zero-signal, mostly because every attempt was already perfect, and 78% of those were leaky issues. Reward was still rising at step 200. | training-rollout analysis (done) | none (finding only; fixing it needs training) |
 
 CodeScout-4B training data usage (from `CodeScout_Training_Rollouts`):
 
@@ -46,7 +49,7 @@ Groups by reward pattern (1,979 issue-step groups, 8 attempts each):
 | all attempts scored 0, too hard | 106 | 19% |
 | overall | 1,979 | 46% |
 
-This links weaknesses 1 and 3. Most wasted groups were too easy rather than too hard, and the too-easy ones are mostly leaky issues where the model greps the name and gets a perfect score. Masking those issues should turn some of them into informative groups. The difficulty-filtering step in Phase 5 can measure this directly: the zero-signal rate on masked vs original leaky issues.
+This links weaknesses 1 and 4. Most wasted groups were too easy rather than too hard, and the too-easy ones are mostly leaky issues where the model greps the name and gets a perfect score.
 
 CodeScout-4B training reward by step (training rollouts, so different issues each step):
 
@@ -59,17 +62,13 @@ CodeScout-4B training reward by step (training rollouts, so different issues eac
 
 Over the last 100 steps, function F1 was still gaining about 6 points per 100 steps.
 
-**Consequence of weakness 3 for Part B:** because CodeScout-4B saw so little data and stopped while still improving, the control arm (100 more steps, same kind of data) will probably improve on its own. So:
-- Every arm's gain must be measured against the control, never against CodeScout-4B. The "beat CodeScout-4B" gates will be easy to pass and mean little.
-- Arm-vs-control differences will be smaller than arm-vs-CodeScout-4B differences. That makes the power check in Open decisions important.
-
 ---
 
 ## Phase 0: setup (done)
 
 - Git repo, `.venv`, `requirements.txt`, `.gitignore`, `scripts/download_data.sh`.
 - Six OpenHands HF datasets (~950MB) are in `data/raw/`, which is gitignored.
-- CodeScout code is public: https://github.com/OpenHands/codescout @ `f25decf9` (SkyRL + Ray, GSPO, full fine-tuning). Not vendored here.
+- CodeScout code is public: https://github.com/OpenHands/codescout @ `f25decf9` (SkyRL + Ray, GSPO, full fine-tuning). Not vendored here. Its eval scaffold defines the prompt and tools the live loop (Phase 5) must reproduce.
 
 Training rollout stats (`CodeScout_Training_Rollouts`):
 
@@ -214,7 +213,7 @@ The gap and the ratio tell different stories (Verified):
 - The absolute gap grows with RL, but it grows even more with model size and no RL at all.
 - By ratio, RL made the two splits more even: non-leaky improved 3.8× and leaky 2.3×.
 - Frontier models have a 24-27 point gap too, so leaky issues are simply easier.
-- Correlations alone can't support "RL learns a shortcut". The masked arm vs control comparison is the test.
+- Correlations alone can't support "RL learns a shortcut". Without training we can't run the masked-arm test; state this as a limitation. The inference-only masked eval (optional, Phase 6) is the remaining causal check.
 
 Name use on leaky Verified issues:
 - CodeScout-4B's first-turn commands include the leaked name 89% of the time, and 73% of its submissions are only named functions.
@@ -239,7 +238,7 @@ Failure modes seen in the 16, with rates over all CodeScout-4B episodes that hav
 | **Right name, wrong qualifier** (missing class, parent vs subclass, importing file instead of defining file) | 6 | 23% of zero-F1 episodes | Strict vs lenient F1 on Verified issues with function gold: CodeScout-4B 40.5 strict, 49.6 ignoring class, 52.4 name only. Base 4B: 14.6 → 27.2. Claude: 68.0 → 69.6. About 9 points of CodeScout-4B's F1 are lost to qualification alone. |
 | **Broken `rg --type f`** (confusing `find -type f`; always errors) | 8 | 18% of all CodeScout-4B commands; 53% of episodes. Base 4B, 14B and Claude: ~0. | Learned during RL: 0.6% of training commands at steps 1-25, ~30% by steps 151-200. No reward cost because a parallel valid call usually covers it, so mean F1 is the same with or without it (0.38 vs 0.39). Sometimes it kills the decisive search (sphinx-9602, django-16631). |
 | **Stops at the symptom**: user-facing API or top traceback frame, never traces callees | 4 | not measured | `Axes.hist`, `QuerySet.update`, `BlockMatrix._blockmul`, a driver `batch_import`. |
-| **Found but not submitted**: gold def shown in output, something else submitted | 7 | gold def surfaced in 65% of zero-F1 episodes (heuristic, overcounts same-named defs) | Supports the proposal's ">40% found but not submitted". Needs the stricter "surfaced" definition before quoting. |
+| **Found but not submitted**: gold def shown in output, something else submitted | 7 | gold def surfaced in 65% of zero-F1 episodes (heuristic, overcounts same-named defs) | Supports the proposal's ">40% found but not submitted". Stricter version done: 34% of gold functions on Verified (40% Pro) are def_seen but not submitted (`results/trajectory_analysis.md`). |
 | **Repeats a failed or empty command** | 6 | 12% of non-leaky episodes have an exact repeat | Includes 6× `cat` of a hallucinated path (django-13112). Doesn't adapt after errors. |
 | **Submits a function that doesn't exist** (invented name, or a method the fix adds) | 2 | 10% of submitted functions never appear as a `def` in any output | An existence check catches these and some qualifier misses. |
 | **Context floods** (`sed -n '1,2000p'`, `rg -A 500 -B 500`) | 5 | not measured | Ignores the prompt's 100-line chunk rule. |
@@ -248,16 +247,16 @@ Failure modes seen in the 16, with rates over all CodeScout-4B episodes that hav
 Other:
 - **Gold granularity.** sphinx-8475 submits `check_uri`, a function nested inside the gold `check_thread`, and scores 0. Gold credits enclosing methods. Worth counting how often this happens.
 - **Scaffold noise on Pro.** Every CodeScout-4B Pro episode (and 29% of 14B ones) has tool outputs prefixed with `[Previous command outputs are truncated...]` plus PS1 JSON. Verified, base 4B and Claude are clean. This is an eval-infra artifact in the released runs; our re-eval should check for it.
-- `rg --type f` doesn't hurt mean F1, so a failed-command penalty would mainly buy efficiency. Per the professor's reward-design caution, that's not a strong enough reason to add a reward term. A prompt fix or a tool-side hint may do the same job.
+- `rg --type f` doesn't hurt mean F1. A tool-side rewrite could remove it, but it's low priority.
 
 Implications:
-- The qualifier loss is the cheapest gain available. A post-hoc resolver or the existence check (shared baseline) recovers part of the ~9 points without changing search. It applies equally to every arm, so report CodeScout-4B with and without it to keep arm-vs-control comparisons honest.
-- Under-submission is a better target for the multi-location arm than recall-oriented training data alone. The prompt-only check ("list every location") tests it cheaply.
-- Most non-leaky failures aren't "never found the file": the gold file appeared in output in 83% of zero-F1 episodes. They're commit and qualification errors after search. That favors a reward or format fix over more search training, which matters for the masked-arm hypothesis.
+- The qualifier loss is the cheapest gain available: the checker (Phase 4) recovers +7.2 on Verified without changing search. Report every result with and without it.
+- Under-submission is the main multi-location failure. The prompt-only check and best-of-N voting (Phase 6) test it cheaply.
+- Most non-leaky failures aren't "never found the file": the gold file appeared in output in 83% of zero-F1 episodes. They're selection and naming errors after search, which the checker, selector and ledger target. Only hypothesis-first search targets search itself.
 
-### Counterfactual masked eval (dropped 2026-11-01)
+### Counterfactual masked eval (dropped 2026-11-01; optional again)
 
-Dropped to save compute. The masked arm vs control comparison tests the hypothesis, and difficulty filtering on masked issues (Phase 5 step 4) checks that masking keeps issues solvable. Full design: `git show 285e800:docs/plan.md`.
+Run each model on leaky issues and on copies with the gold names masked, and compare. Dropped on 2026-11-01 because the masked training arm would test the hypothesis. With training dropped, this inference-only eval is the only causal test of name reliance left, so it is an optional Phase 6 item if time remains. It needs a masking pipeline. Full design: `git show 285e800:docs/plan.md`.
 
 ### Phase 3 todo
 - [ ] Decide whether to drop the zero-gold-function issues from function-level split comparisons (see Open decisions).
@@ -272,7 +271,7 @@ Dropped to save compute. The masked arm vs control comparison tests the hypothes
 
 ---
 
-## Turn-limit protocol (findings feeding Part B)
+## Turn-limit protocol (findings for the live eval)
 
 CodeScout's prompt says 6 turns for 4B models (4 for others). The paper never justifies the number or tests other budgets.
 
@@ -312,77 +311,23 @@ Per-episode cost on Verified (`results/episode_stats.parquet`):
 | CodeScout-14B | 4.0 | 3.0 |
 | Claude 4.5 (reminder) | 5.9 | 11.3 |
 
-The professor confirmed (2026-10-31) we don't have to cap at 6, as long as the budget is reasonable and we compare cost per turn fairly with CodeScout. Options are in Open decisions 8.
+The professor confirmed (2026-10-31) we don't have to cap at 6, as long as the budget is reasonable and we compare cost per turn fairly with CodeScout. See Open decisions 3.
 
 ---
 
-## Phase 4: training infra (todo, GPU)
+## Part C: improve a fixed CodeScout-4B
 
-- Get CodeScout-4B training running with LoRA r16 on 4×H100. CodeScout used 8×H100 split half inference and half training, so the split needs adjusting.
-- Settings: 32K context, 16 issues × 4 rollouts per step (CodeScout used 8 × 8), about 100 steps.
-- Shared baseline for all runs:
-  - a turn budget with forced submission on the last turn, the same in training and eval (budget open: Open decisions 8)
-  - check that submitted functions exist, with one retry. The trajectory review shows this targets real losses: ~9 F1 points of qualifier errors plus invented functions.
-  - relabel the mislabeled `rm_*` issues
-  - failed-command penalty: **on hold** (Open decisions 9). `rg --type f` wastes 18% of commands but doesn't lower mean F1.
-- Start from CodeScout's reward (multi-level F1) unchanged. Read what its `multiturn_reward` term does before adding any term of our own.
-- Keep CodeScout's advantage setup in every arm: reward minus group mean, no std normalization. The paper's ablation shows std normalization alone changes Pro function F1 by about 3 points.
-- Pilot of 5-10 steps. Verify the reward curve moves.
-- Re-evaluate CodeScout-4B and base Qwen3-4B under our protocol as the real baselines (inference only).
-- Use the pilot to measure seconds per step and $ per hour, and recheck the budget estimate in Open decisions 5.
+Keep the weights fixed (CodeScout-4B main, base Qwen3-4B second, one stronger model to see whether gains hold) and change only what happens around the model: what it sees, how its answer is checked, and how answers are chosen. Evidence: `results/trajectory_analysis.md`, `results/checker.md`, `results/selection_replay.md`.
 
-## Phase 5: training data (todo)
+## Phase 4: offline tooling (in progress, no GPU)
 
-1. Dev set first: about 200 issues from SWE-smith repos held out of training. The 128 SWE-smith repos don't overlap with the eval benchmarks.
-2. Fresh pool = SWE-smith minus the 1,640 CodeScout-4B issues minus the dev repos. `splits/labels_swe_smith.jsonl` already has the leak and count labels.
-3. Masking pipeline:
-   - replace gold function and file names, tracebacks included, with natural descriptions
-   - keep the rest of the traceback and the test names
-   - verify: the leak detector finds 0% leaky on the masked set, a diff check shows only names changed, and a hand audit passes
-4. Difficulty filtering: CodeScout-4B, 4 attempts on about 5K fresh issues (plus masked versions of the leaky ones). Keep mixed-reward issues and log the zero-signal fraction.
-5. Multi-location sampler: oversample 2+ function issues, preferring `pr` instances over `combine_module` ones.
+Works on the released trajectories; no model calls.
 
-## Phase 6: training runs (todo)
-
-Priority order:
-1. Control, seed 1
-2. Masked arm
-3. Control, seed 2 (noise floor)
-4. Multi-location arm
-
-Pick checkpoints on the dev set only. Log generated tokens and GPU-hours for every stage.
-
-## Phase 7: evaluation (todo)
-
-- Benchmarks: Pro, Verified, and a SWE-rebench slice (issues created after Qwen3-4B's release, from repos not in SWE-smith).
-- 3 samples per instance; all metrics on all splits; paired bootstrap CIs; hard splits also pooled across Verified and Pro.
-- Baselines:
-  - base Qwen3-4B with the original and edited prompt
-  - CodeScout-4B under both protocols
-  - A2Agent and FastContext reported numbers
-  - Claude / GPT-5 (`with_reminder`) from the released trajectories
-  - the name-only rule on the leaky split
-- Prompt-only check: remove "prioritize precision" and ask the model to list every location.
-- Success gates:
-  - masked arm beats control on non-leaky function F1, with a CI that excludes 0 and a gap larger than the seed-to-seed spread
-  - overall function F1 at or above CodeScout-4B under the same protocol
-  - function precision at or above CodeScout-4B
-- Null-result diagnosis (professor: a null is still a finding if explained). If the masked arm doesn't beat the control, report which of these holds:
-  1. Masking didn't add training signal: zero-signal rate on masked leaky issues vs originals (Phase 5 step 4).
-  2. Behavior didn't change: first-turn name-grep rate, commands per episode, discovery and commit rates vs control.
-  3. Behavior changed but the score didn't: discovery up, commit or qualifier errors unchanged. The trajectory review suggests this is likely, since most non-leaky failures happen after the gold file is found.
-  4. The effect is below seed noise: arm-vs-control gap smaller than control-vs-control.
-
-## Part C: agentic harness (offline checker and selection replay done, live todo)
-
-Keep the weights fixed (CodeScout-4B main, base Qwen3-4B second, one stronger model to see whether gains hold) and change only the harness. Question: which gaps can a harness close without training, and do harness and training gains add up? Evidence: `results/trajectory_analysis.md`, `results/checker.md`.
-
-### Checker policy (proposed, confirm before Phase 4)
-
-- **Training:** reject an invalid name with a retry message ("`handle` isn't in this file; did you mean `Command.handle`?"). Don't silently correct names before computing reward, or the model is never penalized for sloppy naming. `check_location` in `src/checker.py` can implement Phase 4's "submitted functions exist" check.
-- **Evaluation:** apply the post-hoc rewrite to every model, baselines included, and report every result with and without it. With the checker, CodeScout-4B's Verified function F1 to beat is 44.0 (released, looser-protocol runs; the hard-cap value must be re-measured).
-- Compare training arms only with the same checker setting.
-- **State up front:** part of the +7.2 is an exact-match scoring artifact, since a downstream model could probably resolve many of these names. It improves naming, not search, and doesn't close the leak gap (+10.1 leaky, +5.5 non-leaky; Pro only +1.3).
+- [x] **Submission checker** (`src/checker.py`, `results/checker.md`). AST canonicalization of submitted locations at `base_commit`, no gold: rewrite unique path suffixes, split `Class.method`, move inherited methods to the defining base class, resolve unique names, map nested defs to the enclosing function. CodeScout-4B Verified function F1 36.8 → 44.0 (+7.2, CI [5.3, 9.6]); Pro +1.3; Claude +0.8. Part of the +7.2 is an exact-match scoring artifact, since a downstream model could probably resolve many of these names. It improves naming, not search, and doesn't close the leak gap (+10.1 leaky, +5.5 non-leaky).
+- [x] **Selection-rule replay** (`src/selection_replay.py`, `results/selection_replay.md`). **No rule gains F1**: for CodeScout-4B (with checker) the best rule is `grep_def` at −1.3 [−2.5, 0.0] on Verified, and on Pro it is `same_class` at +0.9 [−0.6, 2.3]. Candidate lists have a median of 45 (Verified) / 37 (Pro) functions and hold 46% / 47% of the unsubmitted gold (file + name). Only 1-6% of the functions a rule adds on Verified are gold. Oracle ceiling with the checker: 44.0 → 58.2 Verified, 30.5 → 55.8 Pro.
+- [ ] **Learned selector** (design below). Decides whether a live ledger is worth running, and supplies its shortlist.
+- [ ] **Drop selector** (mirror of the above): predict which submitted locations are wrong and drop low-confidence ones. Function precision is 49.1 with the checker.
+- [ ] **Reward-breakdown figure**: missed file / file seen / file read / def seen / wrong name / correct, by leak and count split. Uses `gold_stages.parquet` and the checker outputs.
 
 CodeScout-4B's submitted function locations on Verified (from a one-off analysis, no saved script):
 
@@ -393,28 +338,33 @@ CodeScout-4B's submitted function locations on Verified (from a one-off analysis
 | ambiguous name, wrong file or missing file; a retry could target these | ~5% |
 | function not in that file (hallucinated, or one the fix adds) | 8% |
 
-### Work order
+### Learned selector: design
 
-No GPU:
-- [x] Offline selection-rule replay (`src/selection_replay.py`, `results/selection_replay.md`). **No rule gains F1**: for CodeScout-4B (with checker) the best rule is `grep_def` at −1.3 [−2.5, 0.0] on Verified, and on Pro it is `same_class` at +0.9 [−0.6, 2.3]. Candidate lists have a median of 45 (Verified) / 37 (Pro) functions and hold 46% / 47% of the unsubmitted gold (file + name). Only 1-6% of the functions a rule adds on Verified are gold. Oracle ceiling with the checker: 44.0 → 58.2 Verified, 30.5 → 55.8 Pro. Recommendation: don't build the full ledger now. At most run a cheap live pilot (pruned list on the final turn, SWE-smith dev set, require at least 25% precision on additions), and put the time into search.
-- [ ] Reward-breakdown figure (also a Phase 3 todo): missed file / file seen / file read / def seen / wrong name / correct, by leak and count split. Uses `gold_stages.parquet` and the checker outputs.
+Question: can a classifier over trajectory evidence pick the seen-but-unsubmitted functions that are gold, where single hand-written rules couldn't?
 
-Live, on the inference setup shared with Parts A and B:
-- [ ] Reproduction gate: CodeScout-4B near 36.8 Verified function F1 under CodeScout's eval protocol. Then measure the hard 6-turn baseline. The 35.4 figure only zeroes released episodes over 6 turns, so forced submission may give a different number.
-- [ ] Checker with one retry.
-- [ ] Scoped search and file outlines: label search hits with their enclosing class and function; replace 500-line dumps with an outline plus targeted reads.
-- [ ] Candidate ledger: list every function seen, choose on the last turn. Oracle ceiling 36.8 → 58.0. Deprioritized by the selection replay; pilot only (see above).
-- [ ] Hypothesis-first search plus repo map: the component expected to narrow the leak gap. Test on non-leaky and masked issues.
-- [ ] Multi-location: the prompt-only check (Phase 7), then sibling/caller expansion.
-- [ ] Best harness on the Part B checkpoints.
+- **Rows:** one per candidate (a function whose `def` appeared in tool output but wasn't submitted), from `extract_candidates()`. Dev: the 15,805 CodeScout-4B training rollouts, about 45 candidates each.
+- **Label:** 1 if the candidate is in the issue's edited gold functions. Gold is used only for dev labels.
+- **Features** (gold-free, from the trajectory):
+  - search evidence: outputs it appeared in, def line matched by a search, body matched by a search
+  - relation to the answer: same file or class as a submitted location, name appears in a submitted function's body, line distance to a submitted def
+  - relation to the issue: name or subword in the issue, file named in the issue, in an issue traceback
+  - how it was found: first turn seen, targeted read vs bulk dump, number of distinct searches hitting it, search pattern made of issue words
+  - candidate: test file, private, dunder, class unknown
+  - episode: candidates, locations submitted, turns
+  - not allowed: the leaky label or anything else computed from gold
+- **Model:** logistic regression first (readable weights), then gradient-boosted trees.
+- **Decision:** add candidates with probability above threshold t, at most 1-2 per episode. An addition raises F1 only when its chance of being gold is above roughly half the current F1 (15-25% here).
+- **Protocol:** choose features, model and t on dev with folds grouped by issue and repo. Freeze, then run once on Verified and Pro, with and without the checker. Then run the same frozen model on other setups (CodeScout-14B, base 4B) as a transfer check.
+- **Report:** function P/R/F1 change by split with paired bootstrap CIs; precision of additions; additions per episode; ranking quality (gold recall in the top 5 vs the full list).
+- **Outcomes:**
+  - F1 gain with a CI above 0 → a free post-processing step, reported separately from the checker
+  - no F1 gain, but gold ranks high → use the top-k as the live ledger's shortlist
+  - can't rank → choosing needs a model call; that is the finding
+- **Risks:** dev issues are synthetic SWE-smith bugs the model trained on; only 84 dev issues have 4+ gold functions; only ~46% of missing gold is on the list, so the ceiling is 58.2.
 
-If time is short, cut sibling/caller expansion first; keep hypothesis-first search. Low priority: rewriting `rg --type f` (the midpoint report found it doesn't lower F1, which supersedes its rank in `trajectory_analysis.md`), per-directory budgets, MCTS.
-
-### Offline selection-rule replay: design
+### Selection-rule replay: design (done)
 
 Question: without gold or model calls, can a simple rule recover some of the seen-but-unsubmitted functions? For each released trajectory, list every function seen in tool output, add those a rule picks to the submitted answer, and re-score. Run it with the checker applied and without.
-
-Needs `data/raw/`; add `data/repos/` if class names are resolved from the repo. `def_seen_in()` in `src/trajectories.py` only tests for known gold names, so the candidate list needs a new extractor that finds every `def` and its file and class (and must not use gold). Reuse `parse_turns()`, `src/scoring.py`, and the checker's index for canonical names.
 
 Rules, fixed in advance and all reported. Also submit:
 1. functions whose `def` line appeared in a targeted grep
@@ -423,26 +373,63 @@ Rules, fixed in advance and all reported. Also submit:
 4. functions whose name shares words with the issue (likely favors leaky issues)
 5. everything seen (recall limit)
 
-Report:
-- function precision, recall and F1, by leak and count split, with paired bootstrap CIs on the change
-- **candidate list length, and how often each gold function is on it.** This is the main input to the ledger decision.
+Avoid tuning on test: develop on CodeScout-4B's training rollouts (`CodeScout_Training_Rollouts/CodeScout_4B`), then run the frozen rules once on Verified and Pro. Caveats: the issues were trained on, and the SWE-smith repos aren't in `data/repos/`, so class names must come from tool output there. Limit: this can't show how the model behaves when handed the list.
 
-Reading the result:
-- a rule gains F1 → free component, and the baseline the live ledger must beat
-- no rule gains, but short lists hold most missing gold → build the live ledger
-- lists are huge, or gold is rarely on them → skip the ledger, put the time into search
+## Phase 5: live inference setup (todo, 1 GPU)
 
-Avoid tuning on test: develop on CodeScout-4B's training rollouts (`CodeScout_Training_Rollouts/CodeScout_4B`), then run the frozen rules once on Verified and Pro. They include tool output: at steps 180-200, 1,351 of 1,352 rollouts have it, over 169 issues. Caveats: only 34 of those issues have 2+ gold functions, so include earlier steps for multi-location; the issues were trained on; and the SWE-smith repos aren't in `data/repos/`, so class names must come from tool output there.
+Inference only: CodeScout-4B on one GPU. The agent loop and repo commands don't need the GPU.
 
-Limit: this can't show how the model behaves when handed the list.
+- Serve CodeScout-4B (and base Qwen3-4B) with vLLM's OpenAI-compatible server and tool calling, on Modal ($400 credits) or AWS ($10K credits, backup).
+- Agent loop: reproduce CodeScout's eval scaffold from https://github.com/OpenHands/codescout @ `f25decf9`: system prompt, `terminal` and `localization_finish` tools, up to 5 parallel bash calls per turn, output format ending `[Command finished with exit code N]`, CodeScout's sampling settings.
+- Commands run read-only against `data/repos/` checked out at each issue's `base_commit` (one worktree per concurrent episode).
+- SWE-smith dev runs (for tuning) need each issue's buggy repo state; `base_commit` is None in the HF data, so this needs SWE-smith's own repo snapshots. Check how before relying on the dev set.
+- **Reproduction gate:** CodeScout-4B within about 1-2 points of 36.8 Verified function F1 under CodeScout's protocol (15-turn cap, no reminder). Nothing in Phase 6 counts until this passes.
+- Then measure the baseline under our turn budget (Open decisions 3). The 35.4 figure only zeroes released episodes over 6 turns, so forced submission may give a different number.
+- Check our outputs for the Pro scaffold noise seen in the released runs.
+- Log GPU-hours, wall clock, turns, calls and tokens per configuration.
 
-### Evaluation rules
+## Phase 6: live components (todo)
 
-- Tune prompts and settings only on the SWE-smith dev set (Phase 5 step 1), never on Verified or Pro. Exception: the selection-rule replay develops on the training rollouts, as above.
-- Add components one at a time, then remove each from the full harness.
-- Components that add model calls are compared against best-of-N with location voting at the same token budget. Report turns, calls and tokens.
-- Report precision and recall; function precision should stay at or above CodeScout-4B under the same protocol (40.7 in the released runs).
-- Success: higher non-leaky function F1 than CodeScout-4B at the same turn budget, with a paired CI that excludes 0.
+Run in this order. Each is a switch, tested alone against the reproduced baseline and then combined.
+
+1. **Checker with one retry.** Reject a location the checker can't resolve with a message ("`handle` isn't in this file; did you mean `Command.handle`?") and let the model resubmit once.
+2. **Prompt-only multi-location check.** Remove "prioritize precision" and ask for every location. Targets under-submission (≤1 function on 73% of multi-function issues). Watch precision.
+3. **Best-of-N with location voting.** Sample N episodes and keep locations above a vote threshold. The baseline every component that adds model calls must beat at the same token budget.
+4. **Context management.** CodeScout-4B floods its context (`sed -n '1,2000p'`, `rg -A 500 -B 500`; final context ~17.5K tokens, p95 32.8K) and often misses the class around a method. Variants:
+   - cap tool output length, keeping head and tail with a truncation note
+   - file outlines (classes and functions with line numbers) instead of bulk dumps, plus targeted reads
+   - label search hits with their enclosing class and function
+   - compact or drop old tool outputs as the episode goes on
+
+   Report F1 against tokens per episode.
+5. **Ledger pilot.** On the last turn, show the selector's shortlist of seen functions and let the model choose. Run only if the learned selector ranks gold well. Pilot on SWE-smith dev first and require at least 25% precision on additions.
+6. **Hypothesis-first search plus repo map.** Before searching, the model lists likely identifiers, error strings and subsystems, with a repository map in the first message. The only component expected to narrow the leak gap; test on non-leaky issues.
+7. **Turn-budget sweep** (4 / 6 / 10) for every configuration that survives.
+
+If time is short, cut sibling/caller expansion and the turn sweep first. Low priority: rewriting `rg --type f` (it doesn't lower F1), per-directory budgets.
+
+Optional, if time remains: the counterfactual masked eval (see Phase 3). It is inference-only and is now the only causal test of name reliance, but it needs a masking pipeline.
+
+## Phase 7: evaluation (todo)
+
+- Benchmarks: Verified and Pro, plus a SWE-rebench slice if time allows.
+- 3 samples per instance for final numbers; all metrics on all splits; paired bootstrap CIs; hard splits also pooled across Verified and Pro.
+- Baselines:
+  - CodeScout-4B and base Qwen3-4B, re-run under our loop
+  - CodeScout-14B, Claude and GPT-5 (`with_reminder`) from the released trajectories
+  - A2Agent and FastContext reported numbers
+  - the name-only rule on the leaky split
+- Rules:
+  - Tune prompts and settings only on the SWE-smith dev set or the training rollouts, never on Verified or Pro.
+  - Add components one at a time, then remove each from the full harness.
+  - Components that add model calls are compared against best-of-N with location voting at the same token budget. Report turns, calls and tokens.
+  - Report every result with and without the offline checker.
+  - Report precision and recall; function precision should stay at or above CodeScout-4B under the same protocol (40.7 in the released runs).
+- Success for a component: higher non-leaky function F1 than CodeScout-4B at the same turn budget, with a paired CI that excludes 0, without lower function precision.
+- Null-result diagnosis (professor: a null is still a finding if explained). For a component that doesn't help, report which holds:
+  1. Behavior didn't change: the model ignored the new tool, list or instruction.
+  2. Behavior changed but the score didn't: e.g. more locations submitted at lower precision, or better discovery with the same naming errors.
+  3. The effect is below sampling noise: smaller than the spread between repeated samples of the baseline.
 
 ## Phase 8: write-up and split release (todo)
 
@@ -451,56 +438,26 @@ Limit: this can't show how the model behaves when handed the list.
 ## Open decisions
 
 1. **Zero-gold-function issues in the non-leaky split** (46 Verified, 30 Pro). They always score 0 function F1, which pulls non-leaky down and inflates the gap. Dropping them moves CodeScout-4B's Verified non-leaky F1 from 24.6 to 28.9 and its gap from 31.8 to about 27.5. Recommendation: drop them for function-level split comparisons and keep them in "all" so it still matches the paper.
-2. **Same issues vs difficulty filtering:** the masked arm is filtered on its masked versions, so different issues survive. Recommendation: train both arms on the intersection (issues with mixed rewards both masked and unmasked).
-3. **"No teacher model" vs LLM rewriting** for masking: say explicitly that the LLM rewrites data only. Pick the model and budget.
-4. **Definition of "surfaced"** for discovery rate: resolved for now as "the `def name` line appears in tool output tied to the gold file" (`src/trajectories.py`). Stricter variant (grep hits only) is also reported.
-5. **Compute budget** (decided 2026-11-01; superseded 2026-11-30 by $10K in AWS credits, see 11): $800 in cloud credits, about 270-400 H100-hours at $2-3/hr. Option A is estimated at 130-230 GPU-hours (20K difficulty-scoring rollouts, 4 × 100-step runs at 6.4K rollouts each, evals), assuming 3-6 min per step on 4 H100s. That assumption is unmeasured; the pilot replaces it. Keep about 25% for setup and failed runs.
-6. **Power check before the full runs.** CodeScout-4B was still improving, so the control will gain on its own and the masked-vs-control difference may be only 1-2 F1 points. That's on about 430 pooled non-leaky issues (excluding zero-gold) with unknown seed-to-seed variance. Use the pilot to estimate seed spread, then decide whether two control seeds are enough or whether to trade the multi-location arm for a third seed.
-7. **Base model: decided 2026-11-01, option A.** Continue training CodeScout-4B (Qwen3-4B-Instruct-2507 lineage) with LoRA for ~100 steps, about 300 total.
-   - Why:
-     - fits the $800 budget with room for debugging
-     - the only option that trains past CodeScout's 200 steps, which the undertraining finding calls for
-     - direct comparison with CodeScout-4B
-   - Cost: the masked arm inherits CodeScout-4B's reliance on names, so masking may look weaker than it would from scratch. State this in the write-up.
-   - Rejected for now:
-     - Qwen3.5-4B: thinks by default, so generation could grow 5-10×, and its hybrid Gated DeltaNet architecture is less tested in SkyRL/vLLM/LoRA. Optional inference-only baseline.
-     - From-scratch runs, estimated (same per-step assumption, 4 runs, +25% debugging):
+2. **Definition of "surfaced"** for discovery rate: resolved for now as "the `def name` line appears in tool output tied to the gold file" (`src/trajectories.py`). Stricter variant (grep hits only) is also reported.
+3. **Turn budget for the live eval** (professor: 6 isn't required). Recommendation: reproduce under CodeScout's protocol first (the gate), then use 6 with forced submission for the main comparison, with a 4 / 6 / 10 sweep as secondary. Report F1 alongside turns, tool calls and generated tokens.
+4. **Where to run inference:** Modal ($400, per-second GPU billing, simplest for one GPU) or AWS ($10K, needs a GPU quota request). Rough estimate: one configuration on Verified + Pro with 3 samples is about 2.3K episodes, maybe 1-2 GPU-hours; the first runs replace this guess.
+5. **Training-scope decision** (decided 2026-12-01): no training of any kind. RQ4 and the masked, control and multi-location arms are dropped.
 
-       | steps per run | GPU-hours | cost |
-       |---|---|---|
-       | 300 | ~400-760 | ~$800-2,300 |
-       | 400 | ~520-990 | ~$1,000-3,000 |
-       | 600 | ~770-1,480 | ~$1,500-4,400 |
-       | 400, control + masked only, 1 seed each | ~310-580 | ~$620-1,740 |
+## Final report notes
 
-   - The control's dev-set curve under option A shows where training plateaus, and so how long a future from-scratch run would need.
-8. **Turn budget** (professor: 6 isn't required). Options:
-   - 6 with forced submission: matches CodeScout's prompt; CodeScout-4B drops to ~35.4 on Verified.
-   - Match CodeScout's actual caps (about 8 in training, 15 at eval): direct comparability with published numbers.
-   - Sweep budgets in eval (e.g. 4 / 6 / 10) and plot F1 vs turns and tokens for every model. This is the fairest cost comparison and is inference-only.
-   - Recommendation: train at one budget, eval-sweep every model, and report F1 alongside turns, tool calls and generated tokens. For Part C: 6 for the main comparison, with the sweep as secondary.
-9. **Reward changes** (professor: be careful). Default is CodeScout's reward unchanged. Each addition needs a reason from the data and a pilot check:
-   - existence check with retry: supported (qualifier and invented-name losses)
-   - failed-command penalty: weak case, since mean F1 isn't affected. A prompt fix or tool hint for `rg --type f` may be enough.
-   - anything that rewards submitting more locations (for under-submission) risks precision collapse. Check precision in the pilot.
-10. **Checker policy** (Part C): agree on it before training starts (proposal under Part C).
-11. **Drop Part B training?** (raised 2026-12-01) Compute is no longer the limit ($10K in AWS credits), time is: a from-scratch plan was estimated at 2.5-4 weeks end to end, most of it infra setup. Leaning toward dropping training and putting the time into Part C (model fixed, harness around CodeScout-4B). Not decided.
-
-## Proposal edits to make
-
+Carried over from the proposal and midpoint edits:
 - Leak and count numbers: use the edited-only table in Phase 2.
 - RL gap: "0.18 → 0.33 on Verified (about 2× pooled)" instead of "0.18 → 0.36".
 - Pro size: the paper uses 266; the HF dataset has 264.
 - "Qwen3-4B (base)" is Qwen3-4B-Instruct-2507.
-- Batch size: CodeScout-4B used 8 × 8; 16 × 4 is a deliberate change.
-- Forced submission replaces CodeScout's loss masking of non-submitting rollouts.
-- Shared baseline: state the turn budget we pick and that it applies in both training and eval (CodeScout prompts for 6 but allows about 8 in training and 15 at eval). Add the cost table (F1 vs turns, tool calls, tokens).
 - Targets of 36.8 / 29.0 / 40.7 assume CodeScout's loose protocol. Under a hard 6-turn cap, CodeScout-4B scores about 35.4 on Verified.
-- Base model: say we continue CodeScout-4B for ~100 steps (about 300 total) to address undertraining, and that the instructor allowed a stronger base but it didn't fit the budget.
 - Failure modes: cite the trajectory review. CodeScout-4B submits ≤1 function on 73% of multi-function issues, and about 9 points of Verified F1 are lost to wrong or missing class qualifiers.
-- Add a "negative result" paragraph: what we report if the masked arm ties the control (Phase 7 null-result diagnosis).
 - 14B "fixed command sequence": back it with the eval data (exactly 4 turns, one command each, on 492/494 issues). The paper only says it uses `rg` and `sed`.
 - Optional sharper framing: "53% of RL's Verified gain comes from the 38% of issues that name their gold function."
-- Soften "RL roughly doubles this gap": the gap also grows with model size, with no RL involved, and by ratio RL narrows it (3.7× → 2.3×).- Frame leakage as a training and evaluation problem (leaky issues don't test or train search), not as the model cheating. Grepping a name the issue gives you is the right move.
-- State all three targets up front (leakage, multi-location, undertraining), and cite paper Appendix B for the unsaturated reward curves.
-- Undertraining: add "only 1,091 of the 1,640 issues (2.8% of the pool) produced any learning signal; 78% of the all-perfect groups were leaky issues". This links the waste claim to leakage.
+- Soften "RL roughly doubles this gap": the gap also grows with model size, with no RL involved, and by ratio RL narrows it (3.7× → 2.3×).
+- Frame leakage as an evaluation and training-data problem (leaky issues don't test or train search), not as the model cheating. Grepping a name the issue gives you is the right move.
+- Undertraining: "only 1,091 of the 1,640 issues (2.8% of the pool) produced any learning signal; 78% of the all-perfect groups were leaky issues".
+
+New for the final report:
+- Say that Part B (training) was dropped for time and RQ4 with it, and that the masked-training hypothesis stays untested. Keep the training-signal analysis as a finding about CodeScout's recipe.
+- The midpoint report's citations rendered as "[?]" (missing `references.bib` in Overleaf). Fix before the final.

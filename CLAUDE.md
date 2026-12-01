@@ -4,14 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-CS593 research project: "Search, Don't Look Up" (`CS59300ASE_Project_Proposal.pdf`). It measures and reduces issue-text leakage in RL-trained code localization agents, building on CodeScout (`CodeScout.pdf`, https://github.com/OpenHands/codescout).
+CS593 research project: "Search, Don't Look Up" (`CS59300ASE_Project_Proposal.pdf`). It measures issue-text leakage and other failures in RL-trained code localization agents, then improves a fixed CodeScout-4B with tooling around the model, building on CodeScout (`CodeScout.pdf`, https://github.com/OpenHands/codescout).
 
 - **Part A** (no GPU): label benchmark issues as leaky or non-leaky and by number of gold functions, then re-score the 12 released CodeScout eval setups on each split.
-- **Part B** (GPU): continued RL training from CodeScout-4B, changing only the training data. This uses the external CodeScout/SkyRL codebase, which is not vendored here.
+- **Part B** (RL training): **dropped 2026-12-01 for time.** No LoRA, no from-scratch runs, no reward changes. Don't propose training work.
+- **Part C** (main track): keep CodeScout-4B's weights fixed and change only what's around it: name/path fixes (checker), choosing among seen-but-unsubmitted functions (learned selector, ledger), context management, prompt and sampling changes. Offline pieces run on the released trajectories; live pieces need CodeScout-4B served on one GPU (inference only).
 
-- **Part C** (agentic harness): keep the model fixed and change only the harness around it. The submission checker has been replayed offline (`results/checker.md`); live components still need the inference setup shared with Part B.
-
-Status: Phases 0-2 are done. Phase 3 (diagnosis) is in progress: per-split scores, discovery/commit stages, the trajectory review, the checker replay and the selection-rule replay are done. The replay found no rule that gains, so the candidate ledger is deprioritized (`results/selection_replay.md`). **Next no-GPU Part C task: the reward-breakdown figure** (Part C work order in `docs/plan.md`). Part B (RL training) status isn't tracked in this file; check `docs/plan.md` and ask.
+Status: Phases 0-2 are done. Phase 3 (diagnosis) is mostly done: per-split scores, discovery/commit stages and the trajectory review; CIs, the name-only baseline and the label audit remain. Phase 4 (offline tooling): the checker replay is done (+7.2 Verified F1), and the selection-rule replay found no fixed rule that gains (`results/selection_replay.md`), so a live ledger waits on the learned selector. Next: the learned selector and reward-breakdown figure (offline), and the live inference loop with its reproduction gate (CodeScout-4B near 36.8 Verified function F1). Order is in `docs/plan.md` Phases 4-6.
 
 The midpoint report lives in Overleaf; don't add it to this repo (`report/` is gitignored for local copies). `archive/repoexplorer/` holds pre-proposal training-rollout scripts (not maintained).
 
@@ -64,9 +63,11 @@ Each of these was checked against the paper, and `src.rescore` breaks if one cha
 
 `docs/data_schema.md` holds dataset schemas, CodeScout training and eval config details, and quirks: `*_without_reminder` setups almost never submit, and turn limits are 6 in the prompt but about 8 in training and 15 at eval.
 
-## Decisions for Part B
+## Decisions for Part C
 
-- The turn budget is our choice (the professor confirmed 6 isn't required). Use the same budget with forced submission in training and eval, re-evaluate CodeScout-4B under it, and report F1 next to turns, tool calls and tokens per episode. Under a hard 6-turn cap CodeScout-4B's Verified function F1 is about 35.4, not 36.8.
-- Continue training CodeScout-4B with LoRA for ~100 steps (about 300 total), not a new base from scratch (decided 2026-11-01). Budget: $800 in credits (~270-400 H100-hours).
-- Keep CodeScout's reward and advantage setup (no std normalization) unchanged in every arm unless a change is justified by data and piloted. The professor flagged reward design as risky.
-- The proposal plans 16 issues × 4 rollouts per step; CodeScout-4B used 8 × 8.
+- No training (decided 2026-12-01). Every intervention keeps CodeScout-4B's weights fixed.
+- Live runs must first reproduce CodeScout-4B near 36.8 Verified function F1 under CodeScout's protocol; no component result counts before that.
+- The turn budget is our choice (the professor confirmed 6 isn't required). Report F1 next to turns, tool calls and tokens per episode. Under a hard 6-turn cap CodeScout-4B's Verified function F1 is about 35.4, not 36.8.
+- Tune only on SWE-smith (training rollouts or a dev set), never on Verified or Pro. Freeze, then run once on the benchmarks.
+- Report every result with and without the offline checker. Components that add model calls are compared against best-of-N with location voting at the same token budget.
+- Inference compute: $400 Modal credits, with $10K AWS credits as backup.
