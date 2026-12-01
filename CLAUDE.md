@@ -11,7 +11,7 @@ CS593 research project: "Search, Don't Look Up" (`CS59300ASE_Project_Proposal.pd
 
 - **Part C** (agentic harness): keep the model fixed and change only the harness around it. The submission checker has been replayed offline (`results/checker.md`); live components still need the inference setup shared with Part B.
 
-Status: Phases 0-2 are done. Phase 3 (diagnosis) is in progress: per-split scores, discovery/commit stages and the checker replay are done. **Next Part C task: the offline selection-rule replay**, specified under "Part C" in `docs/plan.md`. Part B (RL training) status isn't tracked in this file; check `docs/plan.md` and ask.
+Status: Phases 0-2 are done. Phase 3 (diagnosis) is in progress: per-split scores, discovery/commit stages, the checker replay and the selection-rule replay are done. The replay found no rule that gains, so the candidate ledger is deprioritized (`results/selection_replay.md`). **Next no-GPU Part C task: the reward-breakdown figure** (Part C work order in `docs/plan.md`). Part B (RL training) status isn't tracked in this file; check `docs/plan.md` and ask.
 
 The midpoint report lives in Overleaf; don't add it to this repo.
 
@@ -30,6 +30,8 @@ sh scripts/download_data.sh                 # ~950MB of HF datasets into data/ra
 sh scripts/clone_repos.sh                   # ~2.2GB full clones of the 15 benchmark repos into data/repos/ (gitignored)
 .venv/bin/python -m src.checker         # AST submission checker replayed on released predictions -> results/checker_*.parquet
 .venv/bin/python -m src.class_context       # class header shown vs naming errors -> results/class_context.parquet (needs data/repos)
+.venv/bin/python -m src.selection_replay dev    # selection rules on CodeScout-4B training rollouts -> results/selection_dev_*.parquet
+.venv/bin/python -m src.selection_replay eval   # frozen rules on Verified/Pro, with and without checker (needs data/repos)
 .venv/bin/python -m pytest -q
 .venv/bin/python -m pytest tests/test_labels.py::test_whole_word_only
 ```
@@ -38,7 +40,7 @@ Run modules as `python -m src.<name>` from the repo root. `src` is a package wit
 
 ## Architecture
 
-`src/data.py` → `src/scoring.py` → `src/rescore.py` / `src/labels.py`. Part C adds `src/trajectories.py` (`parse_turns()`), `src/checker.py` (`check_location()`) and `src/class_context.py`, which uses both.
+`src/data.py` → `src/scoring.py` → `src/rescore.py` / `src/labels.py`. Part C adds `src/trajectories.py` (`parse_turns()`), `src/checker.py` (`check_location()`), `src/class_context.py`, which uses both, and `src/selection_replay.py` (`extract_candidates()`: every `def` seen in tool output, gold-free).
 
 - `data.py`: paths to `data/raw/`, the benchmark and rollout loaders, and `parse_gold()`. Every metric and label is built on `parse_gold()`.
 - `scoring.py`: `prf()` and `score_prediction()`, mirroring CodeScout's `compute_file_f1_score` and `multilevel_localization_f1_reward`.

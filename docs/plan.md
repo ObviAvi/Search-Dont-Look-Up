@@ -1,6 +1,6 @@
 # Plan and status
 
-Last updated 2026-11-24. Status: **done**, **in progress**, **todo**.
+Last updated 2026-11-29. Status: **done**, **in progress**, **todo**.
 
 Related docs: `docs/data_schema.md` (dataset schemas and quirks), `CLAUDE.md` (commands and conventions).
 
@@ -341,7 +341,7 @@ Pick checkpoints on the dev set only. Log generated tokens and GPU-hours for eve
   - overall function F1 at or above CodeScout-4B under the same protocol
   - function precision at or above CodeScout-4B
 
-## Part C: agentic harness (offline checker done, live todo)
+## Part C: agentic harness (offline checker and selection replay done, live todo)
 
 Keep the weights fixed (CodeScout-4B main, base Qwen3-4B second, one stronger model to see whether gains hold) and change only the harness. Question: which gaps can a harness close without training, and do harness and training gains add up? Evidence: `results/trajectory_analysis.md`, `results/checker.md`.
 
@@ -364,14 +364,14 @@ CodeScout-4B's submitted function locations on Verified (from a one-off analysis
 ### Work order
 
 No GPU:
-- [ ] Offline selection-rule replay (design below). Decides whether the candidate ledger is worth building.
+- [x] Offline selection-rule replay (`src/selection_replay.py`, `results/selection_replay.md`). **No rule gains F1**: for CodeScout-4B (with checker) the best rule is `grep_def` at −1.3 [−2.5, 0.0] on Verified, and on Pro it is `same_class` at +0.9 [−0.6, 2.3]. Candidate lists have a median of 45 (Verified) / 37 (Pro) functions and hold 46% / 47% of the unsubmitted gold (file + name). Only 1-6% of the functions a rule adds on Verified are gold. Oracle ceiling with the checker: 44.0 → 58.2 Verified, 30.5 → 55.8 Pro. Recommendation: don't build the full ledger now. At most run a cheap live pilot (pruned list on the final turn, SWE-smith dev set, require at least 25% precision on additions), and put the time into search.
 - [ ] Reward-breakdown figure (also a Phase 3 todo): missed file / file seen / file read / def seen / wrong name / correct, by leak and count split. Uses `gold_stages.parquet` and the checker outputs.
 
 Live, on the inference setup shared with Parts A and B:
 - [ ] Reproduction gate: CodeScout-4B near 36.8 Verified function F1 under CodeScout's eval protocol. Then measure the hard 6-turn baseline. The 35.4 figure only zeroes released episodes over 6 turns, so forced submission may give a different number.
 - [ ] Checker with one retry.
 - [ ] Scoped search and file outlines: label search hits with their enclosing class and function; replace 500-line dumps with an outline plus targeted reads.
-- [ ] Candidate ledger: list every function seen, choose on the last turn. Oracle ceiling 36.8 → 58.0.
+- [ ] Candidate ledger: list every function seen, choose on the last turn. Oracle ceiling 36.8 → 58.0. Deprioritized by the selection replay; pilot only (see above).
 - [ ] Hypothesis-first search plus repo map: the component expected to narrow the leak gap. Test on non-leaky and masked issues.
 - [ ] Multi-location: the prompt-only check (Phase 7), then sibling/caller expansion.
 - [ ] Best harness on the Part B checkpoints.
