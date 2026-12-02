@@ -25,6 +25,9 @@ sh scripts/download_data.sh                 # ~950MB of HF datasets into data/ra
 .venv/bin/python -m src.rescore         # re-score the 12 setups; exits non-zero unless all 216 paper values match
 .venv/bin/python -m src.labels          # writes splits/ and results/leak_audit_sample.md
 .venv/bin/python -m src.split_scores    # needs the two above; per-split metrics -> results/split_scores.csv
+.venv/bin/python -m src.costs           # turns, tool calls, tokens per episode for all 12 setups -> results/costs.csv
+.venv/bin/python -m src.split_cis       # bootstrap CIs on leak gaps, count buckets, RL effect on the gap -> results/split_cis.csv
+.venv/bin/python -m src.name_only       # gold-free name-only baseline (needs data/repos, ~4 min) -> results/name_only_scores.parquet
 .venv/bin/python -m src.trajectories    # discovery/commit stages + behavior stats -> results/trajectory_*.parquet, gold_stages.parquet
 .venv/bin/python -m src.trajectory_review   # per-episode stats + 16 hand-annotated failures -> results/episode_stats.parquet, trajectory_review.md
 sh scripts/clone_repos.sh                   # ~2.2GB full clones of the 15 benchmark repos into data/repos/ (gitignored)
