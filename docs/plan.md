@@ -325,7 +325,7 @@ Works on the released trajectories; no model calls.
 
 - [x] **Submission checker** (`src/checker.py`, `results/checker.md`). AST canonicalization of submitted locations at `base_commit`, no gold: rewrite unique path suffixes, split `Class.method`, move inherited methods to the defining base class, resolve unique names, map nested defs to the enclosing function. CodeScout-4B Verified function F1 36.8 → 44.0 (+7.2, CI [5.3, 9.6]); Pro +1.3; Claude +0.8. Part of the +7.2 is an exact-match scoring artifact, since a downstream model could probably resolve many of these names. It improves naming, not search, and doesn't close the leak gap (+10.1 leaky, +5.5 non-leaky).
 - [x] **Selection-rule replay** (`src/selection_replay.py`, `results/selection_replay.md`). **No rule gains F1**: for CodeScout-4B (with checker) the best rule is `grep_def` at −1.3 [−2.5, 0.0] on Verified, and on Pro it is `same_class` at +0.9 [−0.6, 2.3]. Candidate lists have a median of 45 (Verified) / 37 (Pro) functions and hold 46% / 47% of the unsubmitted gold (file + name). Only 1-6% of the functions a rule adds on Verified are gold. Oracle ceiling with the checker: 44.0 → 58.2 Verified, 30.5 → 55.8 Pro.
-- [ ] **Learned selector** (design below). Decides whether a live ledger is worth running, and supplies its shortlist.
+- [x] **Learned selector** (`src/selector.py`, `results/selector.md`, design below). **No F1 gain**: ranks well (AUC 0.80 Verified, 0.78 Pro) but the top candidate is gold only 7.0% (Verified) / 18.9% (Pro) of the time, below the 15-25% breakeven; the dev-tuned rule (logreg, t 0.45, k 1) almost never adds, so ΔF1 is 0.0 for CodeScout-4B with and without the checker. A top-5 shortlist holds 0.19 gold per episode on Verified, 0.66 on Pro: a ledger pilot is plausible only on Pro.
 - [ ] **Drop selector** (mirror of the above): predict which submitted locations are wrong and drop low-confidence ones. Function precision is 49.1 with the checker.
 - [ ] **Reward-breakdown figure**: missed file / file seen / file read / def seen / wrong name / correct, by leak and count split. Uses `gold_stages.parquet` and the checker outputs.
 
@@ -407,7 +407,7 @@ Run in this order. Each is a switch, tested alone against the reproduced baselin
    - compact or drop old tool outputs as the episode goes on
 
    Report F1 against tokens per episode.
-5. **Ledger pilot.** On the last turn, show the selector's shortlist of seen functions and let the model choose. Run only if the learned selector ranks gold well. Pilot on SWE-smith dev first and require at least 25% precision on additions.
+5. **Ledger pilot.** On the last turn, show the selector's shortlist of seen functions and let the model choose. Low priority after the selector result (top-5 precision 3.9% Verified, 13.4% Pro); if run, pilot on Pro-like multi-function issues. Pilot on SWE-smith dev first and require at least 25% precision on additions.
 6. **Hypothesis-first search plus repo map.** Before searching, the model lists likely identifiers, error strings and subsystems, with a repository map in the first message. The only component expected to narrow the leak gap; test on non-leaky issues.
 7. **Turn-budget sweep** (4 / 6 / 10) for every configuration that survives.
 

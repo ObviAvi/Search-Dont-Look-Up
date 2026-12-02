@@ -23,6 +23,7 @@ sh scripts/clone_repos.sh        # benchmark repos into data/repos/ (needed by t
 python -m src.checker            # offline submission checker on released predictions -> results/checker.md
 python -m src.class_context      # class header shown vs naming errors -> results/
 python -m src.selection_replay dev|eval  # selection rules for seen-but-unsubmitted functions -> results/selection_replay.md
+python -m src.selector                   # learned selector over seen-but-unsubmitted functions -> results/selector.md
 python -m pytest
 ```
 
@@ -36,6 +37,7 @@ python -m pytest
 - `src/trajectories.py`: `parse_turns()` and discovery/commit stages per gold function
 - `src/checker.py`: resolves submitted locations against the repo's AST at `base_commit` (no gold)
 - `src/selection_replay.py`: candidate extractor and selection-rule replay
+- `src/selector.py`: learned selector over the extracted candidates
 - `splits/`: released labels (`labels_<bench>.jsonl`) and id lists (`<bench>_<split>.txt`, with split one of `leaky`, `nonleaky`, `f1`, `f2-3`, `f4plus`, `multi`)
 - `docs/data_schema.md`: dataset schemas and quirks
 

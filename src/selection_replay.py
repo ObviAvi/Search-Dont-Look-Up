@@ -157,6 +157,7 @@ class Candidate:
     calls: set = field(default_factory=set)    # tool outputs in which the def line appeared
     def_hit_named: bool = False                # def line matched by a search whose command names it
     search_hit: bool = False                   # a search matched the def line or a line in the body
+    ln: int | None = None                      # def line number, if any output showed it
 
     @property
     def name(self) -> str:
@@ -234,6 +235,8 @@ def extract_candidates(calls: list[dict]) -> dict[tuple[str, str], Candidate]:
         key = (h.file, qual)
         cand = cands.setdefault(key, Candidate(h.file, qual))
         cand.calls.add(h.call)
+        if cand.ln is None:
+            cand.ln = h.ln
         cmd = calls[h.call]["cmd"]
         if h.hit and SEARCH.search(cmd):
             cand.search_hit = True
@@ -259,6 +262,7 @@ def extract_candidates(calls: list[dict]) -> dict[tuple[str, str], Candidate]:
                     cands[k].calls |= c.calls
                     cands[k].search_hit |= c.search_hit
                     cands[k].def_hit_named |= c.def_hit_named
+                    cands[k].ln = cands[k].ln if cands[k].ln is not None else c.ln
                 del cands[(f, q)]
     return cands
 
