@@ -10,7 +10,7 @@ CS593 research project: "Search, Don't Look Up" (`CS59300ASE_Project_Proposal.pd
 - **Part B** (RL training): **dropped 2026-12-01 for time.** No LoRA, no from-scratch runs, no reward changes. Don't propose training work.
 - **Part C** (main track): keep CodeScout-4B's weights fixed and change only what's around it: name/path fixes (checker), choosing among seen-but-unsubmitted functions (learned selector, ledger), context management, prompt and sampling changes. Offline pieces run on the released trajectories; live pieces need CodeScout-4B served on one GPU (inference only).
 
-Status: Phases 0-2 are done. Phase 3 (diagnosis) is mostly done: per-split scores, discovery/commit stages and the trajectory review; CIs, the name-only baseline and the label audit remain. Phase 4 (offline tooling): the checker replay is done (+7.2 Verified F1), and the selection-rule replay found no fixed rule that gains (`results/selection_replay.md`), and the learned selector ranks well but gives no F1 gain (`results/selector.md`), so the live ledger is low priority. Next: the reward-breakdown figure (offline), and the live inference loop with its reproduction gate (CodeScout-4B near 36.8 Verified function F1). Order is in `docs/plan.md` Phases 4-6.
+Status: Phases 0-2 are done. Phase 3 (diagnosis) is mostly done: per-split scores and CIs, discovery/commit stages, the trajectory review, per-episode costs and the name-only baseline; the label audit and the reward breakdown remain. Phase 4 (offline tooling): the checker replay is done (+7.2 Verified F1), and the selection-rule replay found no fixed rule that gains (`results/selection_replay.md`), and the learned selector ranks well but gives no F1 gain (`results/selector.md`), so the live ledger is low priority. Next: the reward-breakdown figure (offline), and the live inference loop with its reproduction gate (CodeScout-4B near 36.8 Verified function F1). Order is in `docs/plan.md` Phases 4-6.
 
 The midpoint report lives in Overleaf; don't add it to this repo (`report/` is gitignored for local copies). `archive/repoexplorer/` holds pre-proposal training-rollout scripts (not maintained).
 
@@ -25,6 +25,9 @@ sh scripts/download_data.sh                 # ~950MB of HF datasets into data/ra
 .venv/bin/python -m src.rescore         # re-score the 12 setups; exits non-zero unless all 216 paper values match
 .venv/bin/python -m src.labels          # writes splits/ and results/leak_audit_sample.md
 .venv/bin/python -m src.split_scores    # needs the two above; per-split metrics -> results/split_scores.csv
+.venv/bin/python -m src.costs           # turns, tool calls, tokens per episode for all 12 setups -> results/costs.csv
+.venv/bin/python -m src.split_cis       # bootstrap CIs on leak gaps, count buckets, RL effect on the gap -> results/split_cis.csv
+.venv/bin/python -m src.name_only       # gold-free name-only baseline (needs data/repos, ~4 min) -> results/name_only_scores.parquet
 .venv/bin/python -m src.trajectories    # discovery/commit stages + behavior stats -> results/trajectory_*.parquet, gold_stages.parquet
 .venv/bin/python -m src.trajectory_review   # per-episode stats + 16 hand-annotated failures -> results/episode_stats.parquet, trajectory_review.md
 sh scripts/clone_repos.sh                   # ~2.2GB full clones of the 15 benchmark repos into data/repos/ (gitignored)
