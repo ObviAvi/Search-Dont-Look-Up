@@ -42,6 +42,7 @@ def main():
     setup = sys.argv[3] if len(sys.argv) > 3 else "codescout_4b"
     b = load_benchmark(bench)
     run = load_run(run_dir)
+    run = run[run.index.isin(b.index)]  # Pro: the harness has 266 instances, our benchmark 264 (CLAUDE.md)
     rows = []
     for iid, r in run.iterrows():
         s = score_prediction(to_prediction(r.locs) if r.locs is not None else None, b.gold[iid])

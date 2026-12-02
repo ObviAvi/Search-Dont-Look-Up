@@ -12,7 +12,8 @@ averaged over every N-subset of the 5 samples. Compared, paired by instance, wit
 and with the offline checker.
 
 python -m src.vote_tuning               # dev tuning + frozen test application
-python -m src.vote_tuning --families    # round 2: baseline / annotate / recall+annotate at 1-3 runs (union)
+python -m src.vote_tuning --families [--prefix=qwen4b] [verified|pro]   # arms at 1-3 runs (union); default
+                                        # prefix codescout4b = round 2 (baseline / annotate / recall+annotate)
 """
 
 import sys
@@ -85,17 +86,19 @@ FAMILIES = {  # arm -> tags of its samples (sample 1 first)
 FROZEN = {1: 1, 2: 1, 3: 1}  # dev rule for N = 2, 3 (union); N = 1 is the single sample
 
 
-def family_table(bench: str) -> pd.DataFrame:
-    """Per instance, arm, N in 1..3 and checker: F1 averaged over every N-subset of the arm's samples (union vote)."""
+def family_table(bench: str, prefix: str = "codescout4b", families: dict | None = None) -> pd.DataFrame:
+    """Per instance, arm, N in 1..3 and checker: F1 averaged over every N-subset of the arm's samples (union vote).
+    Arms whose runs are missing are skipped; N stops at the number of runs an arm has."""
     b = load_benchmark(bench)
-    fams = {f: [load(f"codescout4b_{bench}{s}") for s in sfx] for f, sfx in FAMILIES.items()}
-    fams = {f: s for f, s in fams.items() if all(len(x) for x in s)}
+    fams = {f: [load(f"{prefix}_{bench}{s}") for s in sfx] for f, sfx in (families or FAMILIES).items()}
+    fams = {f: [x for x in s if len(x)] for f, s in fams.items()}
+    fams = {f: s for f, s in fams.items() if s}
     rows = []
     for iid, inst in b.iterrows():
         for fam, samples in fams.items():
             locs = [s.get(iid, {}).get("locs") for s in samples]
             for checker in (False, True):
-                for n in (1, 2, 3):
+                for n in range(1, min(3, len(samples)) + 1):
                     vals = [score(vote(list(c), FROZEN[n]), inst, checker) for c in combinations(locs, n)]
                     rows.append({"instance_id": iid, "arm": fam, "checker": checker, "n": n,
                                  **{k: np.mean([v[k] for v in vals]) for k in
@@ -110,9 +113,9 @@ def family_summary(t: pd.DataFrame) -> pd.DataFrame:
         p = g.pivot(index="instance_id", columns="arm", values="function_f1")
         base1 = t[(t.checker == checker) & (t.n == 1) & (t.arm == "baseline")].set_index("instance_id").function_f1
         for arm in p.columns:
-            d_same = (p[arm] - p["baseline"]).to_numpy()
+            d_same = (p[arm] - p["baseline"]).to_numpy() if "baseline" in p else np.full(len(p), np.nan)
             d_one = (p[arm] - base1.reindex(p.index)).to_numpy()
-            lo, hi = bootstrap_ci(d_same)
+            lo, hi = bootstrap_ci(d_same) if "baseline" in p else (np.nan, np.nan)
             lo1, hi1 = bootstrap_ci(d_one)
             a = g[g.arm == arm]
             out.append({"checker": checker, "runs": n, "arm": arm, "fn_p": 100 * a.function_p.mean(),
@@ -135,9 +138,12 @@ def summary(df: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
 def main():
     pd.set_option("display.width", 200)
     if "--families" in sys.argv:
-        for bench in ("verified", "pro"):
-            t = family_table(bench)
-            t.to_parquet(ROOT / "results" / f"round2_{bench}.parquet", index=False)
+        prefix = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--prefix=")), "codescout4b")
+        benches = [a for a in sys.argv[1:] if not a.startswith("--")] or ["verified", "pro"]
+        for bench in benches:
+            t = family_table(bench, prefix)
+            name = "round2" if prefix == "codescout4b" else prefix
+            t.to_parquet(ROOT / "results" / f"{name}_{bench}.parquet", index=False)
             print(f"\n===== {bench}: arms at N runs (union vote), function F1 x100")
             print(family_summary(t).round(2).to_string(index=False))
         return
