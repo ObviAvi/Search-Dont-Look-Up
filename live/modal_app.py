@@ -6,18 +6,22 @@ Reproduces the released CodeScout-4B runs (Verified function F1 36.78) with the 
   tools     terminal, localization_finish; --max-iterations 15; no reminder
   sampling  temperature 0.7, top-k 20, top-p 0.8 (paper section 4.2; also the model's generation_config)
   serving   vLLM 0.10.2 (the fork's pin), hermes tool parser, 131072 max context (paper: 132K)
+  cap       2048 output tokens per response (ours; released responses max 375, so it only cuts runaways)
 
 One change to the harness: repos are cloned from bare mirrors in a Modal volume (`git clone --shared
 --no-checkout`, then the same `git checkout <base_commit>`) instead of from GitHub per instance. The agent sees
 the same tree at the same path pattern (/tmp/testbed/<uuid>/<owner>_<repo>_<instance_id>).
 
 modal run --detach live/modal_app.py --bench verified --n 10    # smoke test on 10 sampled instances
-modal run --detach live/modal_app.py --bench verified --n -1    # full run (500)
-Outputs land in the `cs593-runs` volume and are downloaded to data/live/<tag>/ when the local client survives;
-otherwise: modal volume get cs593-runs <tag> data/live/
+Long runs: `modal deploy live/modal_app.py`, then `python live/launch.py verified 8 16` (8 shards x 16 episodes;
+vLLM scales out to up to 8 GPUs at 16 requests each). A `modal run` app is cancelled when the local client loses its connection,
+even with --detach; a spawned call on a deployed app isn't.
+Outputs land in the `cs593-runs` volume (modal volume get cs593-runs <tag> data/live/). Reruns with the same tag
+resume: the harness skips instances already in output.jsonl.
 """
 
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -60,6 +64,14 @@ def _patch_clone():
     p.write_text(src)
 
 
+def _patch_components():
+    p = Path(f"{ACS}/run_infer.py")
+    src = p.read_text()
+    anchor = "register_tool(LocalizationFinishTool.name, LocalizationFinishTool)\n"
+    assert src.count(anchor) == 1
+    p.write_text(src.replace(anchor, anchor + "import cs593_components  # noqa: E402,F401  (CS593_COMPONENT)\n"))
+
+
 harness_image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("git", "tmux", "curl", "ca-certificates")
@@ -73,18 +85,44 @@ harness_image = (
         "cd /root/oh-benchmarks && uv sync --frozen",
     )
     .run_function(_patch_clone)
+    .run_function(_patch_components)
+    # Part C components (live/cs593_components.py) and our checker, imported by the patched run_infer.py.
+    .add_local_dir(Path(__file__).resolve().parent.parent / "src", "/root/cs593/src", copy=True,
+                   ignore=["__pycache__"])
+    .add_local_file(Path(__file__).resolve().parent / "cs593_components.py", "/root/cs593/cs593_components.py",
+                    copy=True)
+    .add_local_dir(Path(__file__).resolve().parent / "prompts", "/root/cs593/prompts", copy=True)
 )
 
 
 @app.function(image=vllm_image, gpu=GPU, volumes={"/root/.cache/huggingface": hf_cache},
-              scaledown_window=10 * 60, timeout=24 * 3600, max_containers=1)
-@modal.concurrent(max_inputs=64)
+              scaledown_window=5 * 60, timeout=24 * 3600, max_containers=10)  # account GPU limit is 10
+# Hard cap on in-flight requests per GPU. At up to 48 per L40S, ~24% of episodes got malformed tool calls
+# (vs <1% at 16), likely from KV-cache pressure; Modal adds replicas (up to max_containers) instead.
+@modal.concurrent(max_inputs=12)
 @modal.web_server(port=8000, startup_timeout=30 * 60)
 def serve():
-    subprocess.Popen(
-        ["vllm", "serve", MODEL, "--served-model-name", SERVED, "--host", "0.0.0.0", "--port", "8000",
-         "--max-model-len", "131072", "--enable-auto-tool-choice", "--tool-call-parser", "hermes",
-         "--gpu-memory-utilization", "0.92"])
+    subprocess.Popen(_vllm_cmd(MODEL, SERVED))
+
+
+def _vllm_cmd(model: str, served: str) -> list[str]:
+    return ["vllm", "serve", model, "--served-model-name", served, "--host", "0.0.0.0", "--port", "8000",
+            "--max-model-len", "131072", "--enable-auto-tool-choice", "--tool-call-parser", "hermes",
+            "--gpu-memory-utilization", "0.92"]
+
+
+# Base model for the generalization runs: Qwen3-4B-Instruct-2507, CodeScout-4B's starting point. Same size, GPU,
+# per-GPU cap, prompt (6 turns) and sampling as in the released `qwen3_4b_instruct` runs.
+@app.function(image=vllm_image, gpu=GPU, volumes={"/root/.cache/huggingface": hf_cache},
+              scaledown_window=5 * 60, timeout=24 * 3600, max_containers=10)
+@modal.concurrent(max_inputs=12)
+@modal.web_server(port=8000, startup_timeout=30 * 60)
+def serve_qwen4b():
+    subprocess.Popen(_vllm_cmd("Qwen/Qwen3-4B-Instruct-2507", "qwen3-4b"))
+
+
+# model key -> (vLLM web function, served model name)
+MODELS = {"codescout4b": (serve, SERVED), "qwen4b": (serve_qwen4b, "qwen3-4b")}
 
 
 @app.function(image=harness_image, volumes={"/repos": repos_vol}, timeout=3 * 3600, cpu=4)
@@ -112,28 +150,150 @@ def _wait_ready(url: str, timeout: int = 30 * 60):
 
 
 @app.function(image=harness_image, volumes={"/repos": repos_vol, "/runs": runs_vol},
-              cpu=16, memory=32768, timeout=24 * 3600)
-def run_eval(bench: str, tag: str, n: int, workers: int, max_iterations: int = 15):
-    url = serve.get_web_url()
+              cpu=16, memory=32768, timeout=3600)  # bounds a hung shard; relaunching resumes it
+def run_eval(bench: str, tag: str, n: int, workers: int, max_iterations: int = 15,
+             ids: list[str] | None = None, shard: str = "", component: str = "", model: str = "codescout4b"):
+    """One harness process. With `ids`, runs only those instances, writing under /runs/<tag>/<shard>/.
+    `component` selects a Part C component (live/cs593_components.py); "" = baseline. `model` is a MODELS key."""
+    server, served = MODELS[model]
+    url = server.get_web_url()
     _wait_ready(url)
-    cfg = {"model": f"openai/{SERVED}", "base_url": f"{url}/v1", "api_key": "EMPTY",
+    cfg = {"model": f"openai/{served}", "base_url": f"{url}/v1", "api_key": "EMPTY",
            "temperature": 0.7, "top_p": 0.8, "litellm_extra_body": {"top_k": 20},
-           "native_tool_calling": True, "caching_prompt": False, "timeout": 900}
+           "native_tool_calling": True, "caching_prompt": False, "timeout": 300,
+           # Released CodeScout-4B Verified responses never exceed 375 tokens; the cap only stops runaway generations.
+           "max_output_tokens": 2048}
     Path("/root/llm.json").write_text(json.dumps(cfg))
-    out = f"/runs/{tag}"
+    out = f"/runs/{tag}/{shard}" if shard else f"/runs/{tag}"
+    system_prompt = ("/root/cs593/prompts/system_prompt_recall.j2" if "recall" in component.split("+")
+                     else f"{ACS}/prompts/system_prompt_custom_finish_6turns.j2")
     cmd = ["/root/oh-benchmarks/.venv/bin/python", "-m", "benchmarks.agentic_code_search.run_infer",
            "--dataset", DATASETS[bench], "--llm-config-path", "/root/llm.json",
-           "--system_prompt_file", f"{ACS}/prompts/system_prompt_custom_finish_6turns.j2",
+           "--system_prompt_file", system_prompt,
            "--user_prompt_file", f"{ACS}/prompts/file_module_custom_finish.j2",
            "--tools", "terminal", "localization_finish",
            "--max-iterations", str(max_iterations), "--num-workers", str(workers),
            "--output-dir", out, "--n-limit", str(n), "--runtime", "local", "--workspace_base_dir", "/tmp/testbed/"]
+    if ids:
+        Path("/root/select.txt").write_text("\n".join(ids) + "\n")
+        cmd += ["--select", "/root/select.txt"]
     t0 = time.time()
+    # rich 14.3.1 (the SDK's console logger) loops forever wrapping some issue texts with zero-width spaces at
+    # the default 80 columns (26 Django instances). A wide console only changes the log printout, not the prompt.
+    env = {**os.environ, "COLUMNS": "100000", "CS593_COMPONENT": component, "PYTHONPATH": "/root/cs593"}
     try:
-        subprocess.run(cmd, cwd="/root/oh-benchmarks", check=True)
+        subprocess.run(cmd, cwd="/root/oh-benchmarks", check=True, env=env)
     finally:
         runs_vol.commit()
-    print(f"run_eval {tag}: {(time.time() - t0) / 60:.1f} min")
+    print(f"run_eval {tag}/{shard} [{component or 'baseline'}]: {(time.time() - t0) / 60:.1f} min")
+
+
+def _done_ids(tag: str) -> set[str]:
+    done = set()
+    for f in Path(f"/runs/{tag}").rglob("output*.jsonl"):
+        for line in f.read_text().splitlines():
+            if line.strip():
+                done.add(json.loads(line)["instance_id"])
+    return done
+
+
+def _bench_ids(bench: str) -> list[str]:
+    return subprocess.run(
+        ["/root/oh-benchmarks/.venv/bin/python", "-c",
+         f"from datasets import load_dataset; print('\\n'.join(load_dataset('{DATASETS[bench]}', split='test')['instance_id']))"],
+        capture_output=True, text=True, check=True).stdout.split()
+
+
+@app.function(image=harness_image, volumes={"/runs": runs_vol}, cpu=1, timeout=24 * 3600)
+def run_sharded(bench: str, tag: str, shards: int = 4, workers: int = 16, component: str = "",
+                limit: int = -1, model: str = "codescout4b") -> tuple[int, int]:
+    """Split the not-yet-done instances of `bench` (first `limit` of them, sorted, if limit > 0) across `shards`
+    run_eval containers and wait for all. Returns (done, total) for the instances in scope."""
+    ids = sorted(_bench_ids(bench))
+    if limit > 0:
+        ids = ids[:limit]
+    runs_vol.reload()
+    todo = sorted(set(ids) - _done_ids(tag))
+    print(f"{tag} [{model}, {component or 'baseline'}]: {len(ids)} instances, {len(ids) - len(todo)} done, "
+          f"{len(todo)} to run over {shards} shards")
+    if todo:
+        stamp = time.strftime("%H%M%S")
+        parts = [todo[i::shards] for i in range(shards)]
+        args = [(bench, tag, -1, workers, 15, p, f"shard{i}_{stamp}", component, model)
+                for i, p in enumerate(parts) if p]
+        for r in run_eval.starmap(args, return_exceptions=True):
+            print("shard result:", r)
+        runs_vol.reload()
+    done = len(_done_ids(tag) & set(ids))
+    print(f"{tag}: {done} / {len(ids)} done")
+    return done, len(ids)
+
+
+# Named queues; each is {bench: [(tag, component[, model]), ...]} and runs as parallel lanes (one per bench).
+# model defaults to codescout4b.
+QUEUES = {
+    # 2026-12-02 overnight: Pro baseline, each component on Verified and Pro; best-of-N = 4 extra baseline
+    # samples per benchmark (sample 1 is the baseline run itself).
+    "overnight1": {
+        "verified": [("codescout4b_verified_retry", "retry"), ("codescout4b_verified_annotate", "annotate"),
+                     ("codescout4b_verified_outline", "outline")]
+                    + [(f"codescout4b_verified_s{k}", "") for k in (2, 3, 4, 5)],
+        "pro": [("codescout4b_pro", ""), ("codescout4b_pro_retry", "retry"),
+                ("codescout4b_pro_annotate", "annotate"), ("codescout4b_pro_outline", "outline")]
+               + [(f"codescout4b_pro_s{k}", "") for k in (2, 3, 4, 5)],
+    },
+    # Round 2: 2 more annotate samples (best-of-N on top of annotate) and 3 samples of the recall prompt with
+    # annotate on (live/prompts/system_prompt_recall.j2).
+    "round2": {
+        b: [(f"codescout4b_{b}_annotate_s{k}", "annotate") for k in (2, 3)]
+           + [(f"codescout4b_{b}_recall", "annotate+recall")]
+           + [(f"codescout4b_{b}_recall_s{k}", "annotate+recall") for k in (2, 3)]
+        for b in ("verified", "pro")
+    },
+    # Generalization: base Qwen3-4B-Instruct-2507 (no RL), 3 baseline samples + 1 annotate per benchmark.
+    "qwen4b": {
+        b: [(f"qwen4b_{b}", "", "qwen4b"), (f"qwen4b_{b}_s2", "", "qwen4b"), (f"qwen4b_{b}_s3", "", "qwen4b"),
+            (f"qwen4b_{b}_annotate", "annotate", "qwen4b")]
+        for b in ("verified", "pro")
+    },
+}
+
+
+def _write_status(status: dict):
+    runs_vol.reload()
+    path = Path("/runs/_queue_status.json")
+    cur = json.loads(path.read_text()) if path.exists() else {}
+    cur.update(status)
+    path.write_text(json.dumps(cur, indent=1))
+    runs_vol.commit()
+
+
+@app.function(image=harness_image, volumes={"/runs": runs_vol}, cpu=1, timeout=24 * 3600)
+def run_lane(queue: str, bench: str, shards: int, workers: int, attempts: int = 3):
+    """Run QUEUES[queue][bench] in order. Each job is retried (resuming) until complete or `attempts` is used up."""
+    for tag, component, *rest in QUEUES[queue][bench]:
+        model = rest[0] if rest else "codescout4b"
+        for a in range(1, attempts + 1):
+            _write_status({tag: {"component": component, "state": f"running (attempt {a})",
+                                 "updated": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())}})
+            try:
+                done, total = run_sharded.remote(bench, tag, shards, workers, component, -1, model)
+            except Exception as e:  # noqa: BLE001
+                print(f"{tag}: attempt {a} raised {e!r}")
+                done, total = -1, -1
+            if done == total:
+                break
+        _write_status({tag: {"component": component, "state": f"done {done}/{total}",
+                             "updated": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())}})
+
+
+@app.function(image=harness_image, cpu=1, timeout=24 * 3600)
+def run_queue(queue: str, shards: int = 8, workers: int = 7):
+    """Both lanes in parallel: 2 x 8 x 7 = 112 concurrent episodes, within the account's 10 GPUs x 12 requests.
+    Requests beyond available GPUs would queue at Modal; they never overload a GPU."""
+    lanes = [(queue, b, shards, workers) for b in QUEUES[queue]]
+    for r in run_lane.starmap(lanes, return_exceptions=True):
+        print("lane result:", r)
 
 
 @app.local_entrypoint()

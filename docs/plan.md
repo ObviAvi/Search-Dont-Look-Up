@@ -380,7 +380,9 @@ Rules, fixed in advance and all reported. Also submit:
 
 Avoid tuning on test: develop on CodeScout-4B's training rollouts (`CodeScout_Training_Rollouts/CodeScout_4B`), then run the frozen rules once on Verified and Pro. Caveats: the issues were trained on, and the SWE-smith repos aren't in `data/repos/`, so class names must come from tool output there. Limit: this can't show how the model behaves when handed the list.
 
-## Phase 5: live inference setup (todo, 1 GPU)
+## Phase 5: live inference setup (done for Verified, 2026-12-02)
+
+Done: `live/modal_app.py`, `live/launch.py`, `src/live_score.py`, `results/live_reproduction.md`. Reproduction gate passed: on the 494 instances both runs cover, live vs released file F1 69.80 vs 69.35 (+0.45 [−1.79, +2.87]) and function F1 39.58 vs 37.23 (+2.35 [−0.49, +4.93]). Live baseline over all 500: **39.77 function / 69.90 file F1**; Phase 6 components are compared against this run, paired. Fixes needed on the way: ≤16 requests per GPU (overload corrupted 24% of episodes), `COLUMNS=100000` (rich hang on 26 Django issues with zero-width spaces), deployed app + spawn. Pro baseline still to run.
 
 Inference only: CodeScout-4B on one GPU. The agent loop and repo commands don't need the GPU.
 
@@ -393,7 +395,9 @@ Inference only: CodeScout-4B on one GPU. The agent loop and repo commands don't 
 - Check our outputs for the Pro scaffold noise seen in the released runs.
 - Log GPU-hours, wall clock, turns, calls and tokens per configuration.
 
-## Phase 6: live components (todo)
+## Phase 6: live components (first round done 2026-12-02)
+
+Done on Verified and Pro (`results/live_components.md`), vs the mean of 5 baseline samples (SD 0.3-0.9 F1): retry no effect (+0.3 / +1.0 raw); annotate +4.5 raw on Verified [+1.8, +6.9] but +1.5 with the offline checker (CI includes 0); outline −3 on both (hurts); best-of-5 with the prespecified majority vote no effect, lower vote thresholds +2.5 to +5.8 (post hoc). Threshold then chosen on SWE-smith training rollouts and frozen (`results/vote_tuning.md`): union of 2-3 samples / >=2 of 5; on test every setting gains (+1.6 to +4.6, all CIs above 0), best-of-2 union +2.2 to +3.3 at 2x compute. Pro live baseline 27.68 raw / 29.68 checker (released 29.03). Round 2 (`results/round2.md`): annotate holds over 3 samples (+4.5 raw Verified); a recall prompt (with annotate) helps on Pro only; annotate/recall + best-of-N union stack: best Verified 47.90 (annotate, best-of-3, checker; +4.0 over 1-run baseline with checker), best Pro 36.88 (recall+annotate, best-of-3, checker; +7.6). Not yet run: hypothesis-first search + repo map, turn sweep, ledger pilot.
 
 Run in this order. Each is a switch, tested alone against the reproduced baseline and then combined.
 

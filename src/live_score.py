@@ -6,7 +6,7 @@ edited-only gold; the harness's own `entity_reward` is printed alongside as a cr
 Averages divide by the number of instances run (subset) or by the benchmark size (full runs: instances
 with no output score 0, as in the paper).
 
-python -m src.live_score data/live/codescout4b_verified_n10 verified
+python -m src.live_score data/live/codescout4b_verified_n10 verified [released_setup, default codescout_4b]
 """
 
 import json
@@ -39,6 +39,7 @@ def load_run(run_dir: Path) -> pd.DataFrame:
 
 def main():
     run_dir, bench = Path(sys.argv[1]), sys.argv[2]
+    setup = sys.argv[3] if len(sys.argv) > 3 else "codescout_4b"
     b = load_benchmark(bench)
     run = load_run(run_dir)
     rows = []
@@ -47,7 +48,7 @@ def main():
         rows.append({"instance_id": iid, **s})
     live = pd.DataFrame(rows).set_index("instance_id").join(run[["harness_f1", "steps", "calls", "error"]])
     ref = pd.read_parquet(ROOT / "results" / "per_instance_scores.parquet")
-    ref = ref[(ref.setup == "codescout_4b") & (ref.benchmark == bench)].set_index("instance_id")
+    ref = ref[(ref.setup == setup) & (ref.benchmark == bench)].set_index("instance_id")
 
     ids = live.index
     print(f"{run_dir.name}: {len(live)} instances, {live.error.notna().sum()} errors, "
@@ -62,7 +63,7 @@ def main():
               f"diff {100 * (a - r).mean():+.2f} [{100 * lo:+.2f}, {100 * hi:+.2f}]")
     if len(ids) > 0.9 * len(b):
         print(f"  over all {len(b)} (missing = 0): function F1 {100 * live.function_f1.sum() / len(b):.2f} "
-              f"(released 36.78 Verified / 29.03 Pro)")
+              f"(released {setup}: {100 * ref.function_f1.sum() / len(b):.2f})")
 
 
 if __name__ == "__main__":

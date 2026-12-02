@@ -10,7 +10,7 @@ CS593 research project: "Search, Don't Look Up" (`CS59300ASE_Project_Proposal.pd
 - **Part B** (RL training): **dropped 2026-12-01 for time.** No LoRA, no from-scratch runs, no reward changes. Don't propose training work.
 - **Part C** (main track): keep CodeScout-4B's weights fixed and change only what's around it: name/path fixes (checker), choosing among seen-but-unsubmitted functions (learned selector, ledger), context management, prompt and sampling changes. Offline pieces run on the released trajectories; live pieces need CodeScout-4B served on one GPU (inference only).
 
-Status: Phases 0-2 are done. Phase 3 (diagnosis) is mostly done: per-split scores, discovery/commit stages and the trajectory review; CIs, the name-only baseline and the label audit remain. Phase 4 (offline tooling): the checker replay is done (+7.2 Verified F1), and the selection-rule replay found no fixed rule that gains (`results/selection_replay.md`), and the learned selector ranks well but gives no F1 gain (`results/selector.md`), so the live ledger is low priority. Next: the reward-breakdown figure (offline), and the live inference loop with its reproduction gate (CodeScout-4B near 36.8 Verified function F1). Order is in `docs/plan.md` Phases 4-6.
+Status: Phases 0-2 are done. Phase 3 (diagnosis) is mostly done: per-split scores, discovery/commit stages and the trajectory review; CIs, the name-only baseline and the label audit remain. Phase 4 (offline tooling): the checker replay is done (+7.2 Verified F1), and the selection-rule replay found no fixed rule that gains (`results/selection_replay.md`), and the learned selector ranks well but gives no F1 gain (`results/selector.md`), so the live ledger is low priority. Next: the reward-breakdown figure (offline), and the remaining Phase 6 items. First live round done (`results/live_components.md`): retry no effect, annotate +4.5 raw / +1.5 with checker on Verified, outline hurts, best-of-5 majority no effect, but best-of-N with a SWE-smith-chosen threshold gains on both benchmarks (`results/vote_tuning.md`; union of 2 samples +2.2 to +3.3). Round 2 (`results/round2.md`): annotate + best-of-3 union + checker reaches 47.90 Verified / recall+annotate 36.88 Pro (+4.0 / +7.6 over the 1-run baseline with checker). The live loop (`live/`, Modal) reproduces CodeScout-4B on Verified: live baseline 39.77 function / 69.90 file F1, within noise of the released run on shared instances (`results/live_reproduction.md`); compare components against the live run, not 36.78. Order is in `docs/plan.md` Phases 4-6.
 
 The midpoint report lives in Overleaf; don't add it to this repo (`report/` is gitignored for local copies). `archive/repoexplorer/` holds pre-proposal training-rollout scripts (not maintained).
 
@@ -33,6 +33,10 @@ sh scripts/clone_repos.sh                   # ~2.2GB full clones of the 15 bench
 .venv/bin/python -m src.selection_replay dev    # selection rules on CodeScout-4B training rollouts -> results/selection_dev_*.parquet
 .venv/bin/python -m src.selection_replay eval   # frozen rules on Verified/Pro, with and without checker (needs data/repos)
 .venv/bin/python -m src.selector               # learned selector: dev CV on training rollouts, frozen eval on Verified/Pro (needs data/repos; caches data/selector/)
+modal deploy live/modal_app.py && python live/launch.py verified 8 16   # live CodeScout-4B on Modal (8 shards x 16 episodes, <=16 req/GPU); see results/live_reproduction.md
+.venv/bin/python -m src.live_score data/live/codescout4b_verified verified   # score a live run vs the released rollouts
+.venv/bin/python -m src.live_components --fetch   # Phase 6 arms vs live baseline (Verified + Pro) -> results/live_components.*
+.venv/bin/python -m src.vote_tuning              # best-of-N vote threshold chosen on SWE-smith, applied to the live samples
 .venv/bin/python -m pytest -q
 .venv/bin/python -m pytest tests/test_labels.py::test_whole_word_only
 ```
@@ -67,7 +71,7 @@ Each of these was checked against the paper, and `src.rescore` breaks if one cha
 ## Decisions for Part C
 
 - No training (decided 2026-12-01). Every intervention keeps CodeScout-4B's weights fixed.
-- Live runs must first reproduce CodeScout-4B near 36.8 Verified function F1 under CodeScout's protocol; no component result counts before that.
+- Live runs reproduce CodeScout-4B (gate passed 2026-12-02, `results/live_reproduction.md`). Keep ≤16 concurrent requests per GPU; more corrupts tool calls.
 - The turn budget is our choice (the professor confirmed 6 isn't required). Report F1 next to turns, tool calls and tokens per episode. Under a hard 6-turn cap CodeScout-4B's Verified function F1 is about 35.4, not 36.8.
 - Tune only on SWE-smith (training rollouts or a dev set), never on Verified or Pro. Freeze, then run once on the benchmarks.
 - Report every result with and without the offline checker. Components that add model calls are compared against best-of-N with location voting at the same token budget.

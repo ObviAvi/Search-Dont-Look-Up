@@ -24,6 +24,7 @@ python -m src.checker            # offline submission checker on released predic
 python -m src.class_context      # class header shown vs naming errors -> results/
 python -m src.selection_replay dev|eval  # selection rules for seen-but-unsubmitted functions -> results/selection_replay.md
 python -m src.selector                   # learned selector over seen-but-unsubmitted functions -> results/selector.md
+python -m src.live_score data/live/<tag> verified   # score a live Modal run (live/) vs the released CodeScout-4B run
 python -m pytest
 ```
 
