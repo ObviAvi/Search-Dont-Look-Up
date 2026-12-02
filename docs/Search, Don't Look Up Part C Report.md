@@ -53,7 +53,9 @@ What worked fixes the model's output (names and missing functions); what failed 
 
 Live references (average of 5 runs): Verified 38.6 raw / 43.9 with checker; Pro 27.4 / 29.3. The combined rows reach 47.9 on Verified and 36.9 on Pro. Best-of-2 gets most of the voting gain (+3.7 and +6.1 combined) at 2× compute.
 
-Results in the repo: `results/live_reproduction.md`, `results/live_components.md`, `results/vote_tuning.md`, `results/round2.md`, `results/checker.md`, `results/selector.md`.
+**By split** (`results/live_splits.md`): the combined gain is the same on issues that don't name their function as on those that do (Verified +10.4 non-leaky vs +10.0 leaky over one raw run; Pro +10.1 vs +10.2; pooled difference −0.2 \[−3.7, 3.5\]), and precision rises (non-leaky Verified 32.0 → 39.9). On base Qwen3-4B the same tooling helps mostly leaky issues: it recovers 94% of RL's gain on leaky Verified issues but 58% on non-leaky ones (`results/qwen4b.md`).
+
+Results in the repo: `results/live_reproduction.md`, `results/live_components.md`, `results/vote_tuning.md`, `results/round2.md`, `results/live_splits.md`, `results/qwen4b.md`, `results/checker.md`, `results/selector.md`.
 
 ## Biggest takeaway
 
