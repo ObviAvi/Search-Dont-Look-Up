@@ -256,6 +256,14 @@ QUEUES = {
             (f"qwen4b_{b}_annotate", "annotate", "qwen4b")]
         for b in ("verified", "pro")
     },
+    # Final ablation: recall prompt without annotate on CodeScout-4B (the "- annotate" row of the full harness),
+    # and 2 more annotate runs on base Qwen (annotate + best-of-3 on the base model).
+    "final": {
+        b: [(f"codescout4b_{b}_recallonly", "recall"), (f"codescout4b_{b}_recallonly_s2", "recall"),
+            (f"codescout4b_{b}_recallonly_s3", "recall"),
+            (f"qwen4b_{b}_annotate_s2", "annotate", "qwen4b"), (f"qwen4b_{b}_annotate_s3", "annotate", "qwen4b")]
+        for b in ("verified", "pro")
+    },
 }
 
 
