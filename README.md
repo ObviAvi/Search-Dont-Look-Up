@@ -1,7 +1,23 @@
 # Search, Don't Look Up
 
 Measuring issue-text leakage and other failures in RL-trained code localization agents, and improving a fixed CodeScout-4B with tooling around the model (CS593 ASE project).
-See `CS59300ASE_Project_Proposal.pdf`.
+See `CS59300ASE_Project_Proposal.pdf`. Final write-up: `docs/Search, Don't Look Up Part C Report.md`; phase log: `docs/plan.md`.
+
+## Results
+
+Function-level F1 (×100). The harness keeps the model's weights fixed: annotated search output, best-of-3 union voting (threshold tuned on SWE-smith), offline AST name checker, plus a recall prompt for CodeScout-4B. Details and one-component-removed ablations: `results/ablation.md`.
+
+| | Verified (500) | Pro (264) |
+|---|---|---|
+| CodeScout-4B, single run | 38.6 | 27.4 |
+| CodeScout-4B + harness | 47.9 (+9.3) | 36.9 (+9.5) |
+| base Qwen3-4B, single run | 13.7 | 9.2 |
+| base Qwen3-4B + harness | 37.2 (+23.5) | 26.1 (+16.9) |
+
+- Leakage: 38% of Verified issues name a gold function; CodeScout-4B scores 56 on those vs 25 on the rest (`results/split_scores.csv`, `results/split_cis.csv`).
+- Found, not submitted: 34% of gold functions appear in the agent's own tool output but are never submitted (`results/reward_breakdown.md`).
+- For CodeScout-4B the checker and voting carry the gain; annotate and the recall prompt are redundant once both are in. The harness gains equally on leaky and non-leaky issues (`results/live_splits.md`).
+- Live runs reproduce the released CodeScout-4B run within noise (`results/live_reproduction.md`).
 
 ## Setup
 
@@ -24,8 +40,23 @@ python -m src.checker            # offline submission checker on released predic
 python -m src.class_context      # class header shown vs naming errors -> results/
 python -m src.selection_replay dev|eval  # selection rules for seen-but-unsubmitted functions -> results/selection_replay.md
 python -m src.selector                   # learned selector over seen-but-unsubmitted functions -> results/selector.md
-python -m src.live_score data/live/<tag> verified   # score a live Modal run (live/) vs the released CodeScout-4B run
+python -m src.costs              # turns, tool calls, tokens per episode -> results/costs.csv
+python -m src.split_cis          # bootstrap CIs on leak gaps -> results/split_cis.csv
+python -m src.reward_breakdown   # furthest stage reached per gold function -> results/reward_breakdown.md
 python -m pytest
+```
+
+Live runs (CodeScout-4B / Qwen3-4B served with vLLM on Modal, inference only; needs a Modal account):
+
+```sh
+modal deploy live/modal_app.py
+python live/launch.py verified 8 16      # 8 shards x 16 episodes; keep <=16 concurrent requests per GPU
+python -m src.live_score data/live/codescout4b_verified verified   # score a live run vs the released run
+python -m src.live_components --fetch    # retry / annotate / outline arms -> results/live_components.md
+python -m src.vote_tuning                # best-of-N threshold tuned on SWE-smith -> results/vote_tuning.md
+python -m src.ablation [--fetch]         # final harness + ablations, both models -> results/ablation.md
+python -m src.live_splits                # live results by leak / count split -> results/live_splits.md
+modal app stop cs593-codescout
 ```
 
 ## Layout
@@ -39,6 +70,8 @@ python -m pytest
 - `src/checker.py`: resolves submitted locations against the repo's AST at `base_commit` (no gold)
 - `src/selection_replay.py`: candidate extractor and selection-rule replay
 - `src/selector.py`: learned selector over the extracted candidates
+- `live/`: Modal app serving the model plus the CodeScout agent loop (`modal_app.py`), harness components (`cs593_components.py`: retry, annotate, outline, recall), launcher and prompts
+- `src/live_score.py`, `src/live_components.py`, `src/vote_tuning.py`, `src/ablation.py`, `src/live_splits.py`: scoring and analysis of live runs
 - `splits/`: released labels (`labels_<bench>.jsonl`) and id lists (`<bench>_<split>.txt`, with split one of `leaky`, `nonleaky`, `f1`, `f2-3`, `f4plus`, `multi`)
 - `docs/data_schema.md`: dataset schemas and quirks
 
