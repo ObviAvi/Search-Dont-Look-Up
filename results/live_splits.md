@@ -2,6 +2,21 @@
 
 `python -m src.live_splits` (2026-12-02): joins the per-instance live tables (`results/round2_<bench>.parquet`, `results/qwen4b_<bench>.parquet`) with `splits/labels_<bench>.jsonl`. Function F1 ×100; best-of-N is the SWE-smith-frozen union vote averaged over N-subsets of the samples. Changes are paired vs the same model's 1-run raw baseline, 95% bootstrap CI by issue. "Non-leaky" below drops the issues with no gold function (Open decision 1: 46 Verified, 30 Pro, always 0); full tables in `results/live_splits.csv`, including non-leaky with those issues kept.
 
+## Update: final harness (`results/ablation.md`)
+
+The base-model rows below use checker + best-of-3 only. With the final base-model harness (annotate + best-of-3 + checker, 37.2 Verified / 26.1 Pro), the cleaner comparison is what RL adds when both models get the same harness (CodeScout-4B full: recall + annotate + best-of-3 + checker). Function F1 points, CodeScout-4B minus base Qwen3-4B, paired 95% CI; non-leaky = has gold:
+
+| | no harness | same harness on both |
+|---|---|---|
+| Verified, all | 24.9 | 10.7 [7.7, 13.7] |
+| Verified, leaky | 35.7 | **7.2** [2.3, 12.1] |
+| Verified, non-leaky | 21.3 | **15.1** [10.8, 19.4] |
+| Pro, all | 18.3 | 10.8 [7.8, 13.9] |
+| Pro, leaky | 25.2 | **9.5** [2.9, 16.1] |
+| Pro, non-leaky | 18.8 | **13.2** [9.5, 17.4] |
+
+The harness removes most of RL's edge on leaky issues and much less of it on non-leaky ones: what RL adds beyond what a harness supplies is mostly search on issues that don't name the function. (Share of RL's raw gain recovered by the final base-model harness: Verified 104% leaky / 83% non-leaky, Pro 99% / 89%; this supersedes the 94% / 58% below, which used the weaker harness.)
+
 ## CodeScout-4B: the gains hold on non-leaky issues
 
 | config | Verified leaky (192) | Verified non-leaky (262) | Pro leaky (65) | Pro non-leaky (169) |
