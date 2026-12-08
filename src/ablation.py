@@ -5,7 +5,8 @@ Full harness (fixed before this table, same on both benchmarks):
   base Qwen3-4B: annotate, best-of-3 union, offline checker (the recall prompt was not run on the base model)
 Each row removes one component; "baseline" rows remove everything. A row's score is averaged over every N-subset
 of its arm's runs (N = 3 when voting, 1 without), per instance; deltas are paired by instance with bootstrap CIs.
-Tokens = mean prompt tokens per instance summed over the N runs used.
+Cost columns (tokens_k = prompt, compl_k = completion, turns, tool_calls) are means per instance summed over
+the N runs used; the checker and voting run offline and add no model tokens.
 
 python -m src.ablation [--fetch]
 """
@@ -34,12 +35,17 @@ ROWS = {  # model -> [(row name, arm, runs, checker)]
                     ("- annotate", "recall", 3, True),
                     ("baseline best-of-3 + checker", "baseline", 3, True),
                     ("baseline + checker", "baseline", 1, True),
+                    ("baseline best-of-3 (union only)", "baseline", 3, False),
+                    ("annotate only", "annotate", 1, False),
+                    ("recall prompt only", "recall", 1, False),
                     ("baseline (nothing)", "baseline", 1, False)],
     "qwen4b": [("full: annotate, best-of-3, checker", "annotate", 3, True),
                ("- checker", "annotate", 3, False),
                ("- voting (1 run)", "annotate", 1, True),
                ("- annotate", "baseline", 3, True),
                ("baseline + checker", "baseline", 1, True),
+               ("baseline best-of-3 (union only)", "baseline", 3, False),
+               ("annotate only", "annotate", 1, False),
                ("baseline (nothing)", "baseline", 1, False)],
 }
 
@@ -54,12 +60,15 @@ def per_instance(model: str, bench: str) -> pd.DataFrame:
     rows = []
     for name, arm, n, checker in ROWS[model]:
         samples = runs[arm]
-        tok = np.mean([np.nanmean([s[i]["prompt_tokens"] or np.nan for i in s if i in b.index]) for s in samples])
+        cost = {k: np.mean([np.nanmean([s[i][k] or np.nan for i in s if i in b.index]) for s in samples])
+                for k in ("prompt_tokens", "completion_tokens", "steps", "calls")}
         for iid, inst in b.iterrows():
             locs = [s.get(iid, {}).get("locs") for s in samples]
             vals = [score(vote(list(c), 1), inst, checker) for c in combinations(locs, n)]
             rows.append({"row": name, "instance_id": iid, "leaky": bool(labels.leaky[iid]),
-                         "count_bucket": labels.count_bucket[iid], "tokens": n * tok,
+                         "count_bucket": labels.count_bucket[iid], "tokens": n * cost["prompt_tokens"],
+                         "compl_tokens": n * cost["completion_tokens"], "turns": n * cost["steps"],
+                         "tool_calls": n * cost["calls"],
                          **{k: np.mean([v[k] for v in vals]) for k in ("function_p", "function_r", "function_f1", "file_f1")}})
     return pd.DataFrame(rows)
 
@@ -75,7 +84,9 @@ def table(df: pd.DataFrame, model: str) -> pd.DataFrame:
         out.append({"row": name, "fn_p": 100 * g.function_p.mean(), "fn_r": 100 * g.function_r.mean(),
                     "fn_f1": 100 * g.function_f1.mean(), "vs_full": 100 * d_full.mean(), "full_lo": 100 * lf,
                     "full_hi": 100 * hf, "vs_baseline": 100 * d_base.mean(), "base_lo": 100 * lb, "base_hi": 100 * hb,
-                    "file_f1": 100 * g.file_f1.mean(), "tokens_k": g.tokens.iloc[0] / 1000})
+                    "file_f1": 100 * g.file_f1.mean(), "tokens_k": g.tokens.iloc[0] / 1000,
+                    "compl_k": g.compl_tokens.iloc[0] / 1000, "turns": g.turns.iloc[0],
+                    "tool_calls": g.tool_calls.iloc[0]})
     return pd.DataFrame(out)
 
 
