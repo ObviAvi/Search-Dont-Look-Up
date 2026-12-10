@@ -23,4 +23,4 @@ Of the non-leaky issues with gold functions, 11 / 262 on Verified and 2 / 169 on
 
 - Verified labels are reliable (about 97% precision on leaky); the leak-gap results stand.
 - Pro's leaky split is about 20% noise (mostly generic words), which biases the Pro leak gap toward 0, so the Pro gaps are if anything underestimates. Pro leaky has only 65 issues, so Pro split results already carry wide CIs; say both in the report.
-- Rule unchanged (per CLAUDE.md conventions); this file quantifies its noise.
+- Rule unchanged (definition in README.md); this file quantifies its noise.

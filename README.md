@@ -1,7 +1,7 @@
 # Search, Don't Look Up
 
 Measuring issue-text leakage and other failures in RL-trained code localization agents, and improving a fixed CodeScout-4B with tooling around the model (CS593 ASE project).
-See `CS59300ASE_Project_Proposal.pdf`. Final write-up: `docs/Search, Don't Look Up Part C Report.md`; phase log: `docs/plan.md`.
+Builds on CodeScout ([paper](https://arxiv.org/abs/2603.17829), [code](https://github.com/OpenHands/codescout)). Proposal: `CS59300ASE_Project_Proposal.pdf`. Interim write-up: `docs/Search, Don't Look Up Part C Report.md`; phase log: `docs/plan.md`; final numbers: `results/ablation.md`.
 
 ## Results
 

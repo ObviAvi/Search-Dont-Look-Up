@@ -2,7 +2,7 @@
 
 Last updated 2026-12-02. Status: **done**, **in progress**, **todo**.
 
-Related docs: `docs/data_schema.md` (dataset schemas and quirks), `CLAUDE.md` (commands and conventions).
+Related docs: `docs/data_schema.md` (dataset schemas and quirks), `README.md` (commands and label definitions).
 
 **Scope change (2026-12-01): no training.** Part B (RL training of CodeScout-4B, LoRA or from scratch) is dropped for lack of time. The project is now Part A (diagnosis of the released CodeScout data) plus Part C: improve a fixed CodeScout-4B with tooling around it (name/path fixes, selection of seen-but-unsubmitted functions, context management, prompt and sampling changes). RQ4 (masked training) is dropped. The old training plan is in git: `git show 1dd788d:docs/plan.md`.
 

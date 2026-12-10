@@ -2,6 +2,8 @@
 
 Dec 2, 2026 · @avi
 
+> Interim report written before the final ablation; the final paper supersedes it. Final numbers: `results/ablation.md`.
+
 Without any retraining, tooling around CodeScout-4B raised its function-level F1 by about 9 points on both benchmarks: 38.6 → 47.9 on SWE-bench Verified and 27.4 → 36.9 on SWE-bench Pro.
 
 ## Problem

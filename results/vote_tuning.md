@@ -2,7 +2,7 @@
 
 `python -m src.vote_tuning` (full output: `results/vote_tuning.txt`; per-row data: `results/vote_dev.parquet`, `results/vote_test_<bench>.parquet`).
 
-**Why:** in `results/live_components.md` the prespecified majority vote (3 of 5) did nothing and lower thresholds won, but they were picked on the test sets. The protocol (CLAUDE.md) is to tune only on SWE-smith, freeze, then run once on Verified/Pro.
+**Why:** in `results/live_components.md` the prespecified majority vote (3 of 5) did nothing and lower thresholds won, but they were picked on the test sets. The protocol is to tune only on SWE-smith, freeze, then run once on Verified/Pro.
 
 ## Method
 

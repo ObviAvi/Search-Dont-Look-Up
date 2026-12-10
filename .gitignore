@@ -4,3 +4,8 @@ __pycache__/
 .pytest_cache/
 report/
 .claude/settings.local.json
+
+# local-only files
+CLAUDE.md
+CodeScout.pdf
+Final Project Report Instructions.pdf
